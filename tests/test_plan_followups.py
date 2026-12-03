@@ -1380,7 +1380,7 @@ def test_the_declared_url_baseline_drives_verify(tmp_path: Path) -> None:
 
     def url_row() -> str:
         code, report = docstool_json(repo, "plan", "verify")
-        assert code in (0, 1, 3), report
+        assert code == 3, report  # a declared baseline left uncompared is incomplete coverage
         return str(next(row["reason"] for row in report["coverage"] if row["input"] == "url_baseline"))
 
     assert url_row() == f"not checked: [meta] urls {ART}/urls.json does not exist yet"
@@ -1391,3 +1391,33 @@ def test_the_declared_url_baseline_drives_verify(tmp_path: Path) -> None:
     result = run_script(DOCSTOOL, "plan", "verify", "--urls", "other.json", "--root", str(repo))
     assert result.returncode == 2
     assert f"--urls other.json is not the URL baseline the plan declares ([meta] urls {ART}/urls.json)" in result.stderr
+
+
+# --- second review of the schema 2 redesign -----------------------------------------------------
+
+
+def test_a_plan_that_moves_its_own_report_hides_nothing(tmp_path: Path) -> None:
+    module = load_module("docstool_moved_report", DOCSTOOL)
+    plan = plan_meta(report=f"{ART}/report.md") + f'\n[[move]]\nfrom = "{ART}/report.md"\nto = "docs/report.md"\n'
+    repo = repo_with(tmp_path, {f"{ART}/plan.toml": plan, f"{ART}/report.md": "See [the guide](../../guide.md).\n"})
+    assert f"{ART}/report.md" not in module.plan_artifacts(module.Repo(repo))
+
+
+def test_a_record_under_a_file_apply_writes_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n", "docs/old.md": "# Old\n"})
+    write_plan(
+        repo, {"move": [{"from": "docs/old.md", "to": "docs/new.md"}], **DOCS_KEPT}, ["docs/old.md"], meta={"apply_log": "docs/new.md/log.json"}
+    )
+    assert plan_findings(repo, f"{ART}/plan.toml") == ["[meta] apply_log docs/new.md/log.json lies under docs/new.md, a file apply writes"]
+
+
+def test_recovery_ignores_record_problems_that_appear_after_the_interruption(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / ART / ".apply-journal.json").write_text(journal_of(f"{ART}/plan.toml"), encoding="utf-8")
+    # another plan now claims this plan's mappings: approval and apply refuse, recovery does not
+    declare(second_plan(repo), mappings=f"{ART}/mappings.toml")
+    code, report = docstool_json(repo, "plan", "resume")
+    assert code == 0, report
+    assert not (repo / ART / ".apply-journal.json").exists()
+    assert json.loads((repo / ART / "apply-log.json").read_text(encoding="utf-8"))["status"] == "completed"

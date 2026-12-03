@@ -1744,3 +1744,15 @@ def test_rebase_needs_onto_and_onto_needs_rebase(tmp_path: Path) -> None:
     repo, _ = approved_upstream_plan(tmp_path)
     assert docstool_code(repo, "plan", "rebase") == 2
     assert docstool_code(repo, "plan", "validate", "--onto", "origin/main") == 2
+
+
+def test_rebase_takes_declared_records_literally(tmp_path: Path) -> None:
+    repo, _ = approved_upstream_plan(tmp_path)
+    plan = repo / ART / "plan.toml"
+    # a record named like a pathspec glob must not exclude the dirty pages it matches
+    plan.write_text(plan.read_text(encoding="utf-8").replace("[meta]\n", '[meta]\ninventory = "*.md"\n', 1), encoding="utf-8")
+    _dirty(repo)
+    code, report = rebase(repo, "--write", onto="origin/main")
+    assert code == 1, report
+    assert any("docs/guide.md: the working tree is not clean" in f["message"] for f in report["findings"]), report["findings"]
+    assert not (repo / "*.md").exists()

@@ -6255,6 +6255,15 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
         return [f"[meta] schema must be {PLAN_SCHEMA}. {_schema_hint(repo, plan)}"]
     problems: list[str] = []
     seen: dict[str, str] = {plan.rel.casefold(): "the plan itself"}
+    # a record is skipped by the scan and written by docstool: never a file the plan's entries change
+    named = {
+        p.casefold()
+        for kind in PLAN_TYPES
+        if kind not in ("keep", "freeze", "decision")
+        for e in plan.entries(kind)
+        for k in ("from", "to", "path", "file", "into", "target")
+        for p in _paths_of(e, k)
+    }
     for key in PLAN_RECORDS:
         value = meta.get(key)
         if value is None and key not in REQUIRED_RECORDS:
@@ -6274,6 +6283,9 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
             or names[-1].endswith(TEMPORARY_SUFFIX)
         ):
             problems.append(f"[meta] {key} {value} is a file of apply's own transaction")
+            continue
+        if value.casefold() in named:
+            problems.append(f"[meta] {key} {value} is a file the plan itself moves or edits")
             continue
         if key == "report" and (plan.directory == "." or not PurePosixPath(value).is_relative_to(plan.directory)):
             # the report has no format to recognise, and the scan skips it: only beside its plan
@@ -6465,21 +6477,6 @@ def validate_plan(context: PlanContext) -> None:
         error("plan-schema", f"unknown table [{key}]" + (" (rewritten/dropped mappings go in mappings.toml)" if key in MAPPING_TYPES else ""))
     for record_problem in _record_problems(repo, plan, site):
         error("plan-schema", record_problem)
-    # a record is skipped by the scan and written by docstool: never a file the plan changes, nor a page
-    named = {
-        p
-        for kind in PLAN_TYPES
-        if kind not in ("keep", "freeze", "decision")
-        for e in plan.entries(kind)
-        for k in ("from", "to", "path", "file", "into", "target")
-        for p in _paths_of(e, k)
-    }
-    for key in PLAN_RECORDS:
-        value = meta.get(key)
-        if not isinstance(value, str):
-            continue
-        if value in named:
-            error("plan-schema", f"[meta] {key} {value} is a file the plan itself moves or edits", value)
     if str(meta.get("docs_dir", "")) != site.docs_dir:
         error("plan-schema", f"[meta] docs_dir is {meta.get('docs_dir')!r}; the site config says {site.docs_dir!r}")
     if (meta.get("site_config") or None) != site.config:
@@ -7530,10 +7527,13 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
     # a record is never rewritten: not by an entry (validate) and not by a computed link edit
     records = {str(v).casefold(): k for k, v in plan.meta.items() if k in PLAN_RECORDS and isinstance(v, str)}
     for op in ops:
-        if op["path"].casefold() in records:
-            context.error(
-                "plan-schema", f"apply would change [meta] {records[op['path'].casefold()]} {op['path']}: a record is never rewritten", op["path"]
-            )
+        path = op["path"].casefold()
+        if path in records:
+            context.error("plan-schema", f"apply would change [meta] {records[path]} {op['path']}: a record is never rewritten", op["path"])
+        # a record under a file apply writes could never be written (or read) there
+        for record, key in records.items():
+            if op["post"] is not None and record.startswith(path + "/"):
+                context.error("plan-schema", f"[meta] {key} {plan.meta[key]} lies under {op['path']}, a file apply writes", op["path"])
     return ops, redirects
 
 
@@ -7807,6 +7807,20 @@ def _plan_art(context: PlanContext) -> Path:
 def _plan_log(context: PlanContext) -> Path:
     """The apply log the plan declares in [meta] apply_log."""
     return context.repo.root / _plan_file(context, "apply_log")
+
+
+def _declared_log(context: PlanContext) -> str:
+    """[meta] apply_log, checked only as far as recovery needs: a schema 2 plan and a safe path. The
+    rest of the record checks guard approval and apply; a record problem that appears after an
+    interruption must not keep the tree from being restored."""
+    plan = context.plan
+    if plan.meta.get("schema") != PLAN_SCHEMA:
+        raise UsageError(f"{plan.rel}: [meta] schema must be {PLAN_SCHEMA}. {_schema_hint(context.repo, plan)}")
+    value = plan.meta.get("apply_log")
+    problem = _path_problem(context.repo, value) if isinstance(value, str) and value else f"must name {RECORD_ROLES['apply_log']}"
+    if problem:
+        raise UsageError(f"{plan.rel}: [meta] apply_log {value!r}: {problem}")
+    return str(value)
 
 
 def _approval_state(plan: Plan) -> str:
@@ -8102,7 +8116,9 @@ def _rebase(context: PlanContext, args: argparse.Namespace) -> None:
     meta = plan.meta
     artifacts = [plan.directory] if plan.directory != "." else [plan.rel]
     artifacts += [str(meta[key]) for key in PLAN_RECORDS if isinstance(meta.get(key), str) and meta[key]]
-    status = git(root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ".", *[f":(exclude){a}" for a in artifacts])
+    status = git(
+        root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ".", *[f":(exclude,literal){a}" for a in artifacts]
+    )
     if status is None:
         refuse("git status failed, so the tree cannot be shown to be clean")
     else:
@@ -8240,7 +8256,7 @@ def _check_journal(context: PlanContext, journal: dict[str, Any]) -> None:
         )
     if owner != context.plan.rel:
         raise UsageError(f"{rel} is the interrupted apply of {owner}: run plan resume or plan rollback with --plan {owner}")
-    declared = PurePosixPath(_plan_file(context, "apply_log"))
+    declared = PurePosixPath(_declared_log(context))
     temporary = PurePosixPath(log_tmp)
     ours = temporary.parent == declared.parent and temporary.name.startswith(f".{declared.name}.") and temporary.name.endswith(TEMPORARY_SUFFIX)
     if log != str(declared) or not ours:
@@ -8250,19 +8266,19 @@ def _check_journal(context: PlanContext, journal: dict[str, Any]) -> None:
 def _recover(context: PlanContext, action: str) -> None:
     root, art = context.repo.root, _plan_art(context)
     journal = _read_json(art / JOURNAL_NAME)
-    if isinstance(journal, dict):
-        _check_journal(context, journal)
-    log = _read_json(_plan_log(context))
     if not isinstance(journal, dict):
         if (art / STAGING_NAME).exists() or (art / BACKUPS_NAME).exists():
             # the journal is written before any change, so without one the tree is untouched
             _cleanup(root, art, None)
             context.report.data["state"] = "removed the staging of a run that stopped before changing anything"
             return
+        log = _read_json(root / _declared_log(context))
         if action == "rollback" and isinstance(log, dict):
             raise UsageError("the apply completed and its backups are gone; revert it with git")
         context.report.data["state"] = "nothing to recover: no journal"
         return
+    _check_journal(context, journal)
+    log = _read_json(root / _declared_log(context))
     entries = journal.get("ops", [])
     states = [_state_of(root, e) for e in entries]
     finished = isinstance(log, dict) and log.get("plan_sha256") == journal.get("plan_sha256")
@@ -8852,6 +8868,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
     }
     if args.urls and getattr(args, "urls_from_meta", False) and not _root_path(args, args.urls).is_file():
         report.coverage.append(CoverageRow("url_baseline", "partial", f"not checked: [meta] urls {args.urls} does not exist yet"))
+        required.append("url_baseline")  # the plan declares a baseline: verify is incomplete without it
     elif args.urls:
         urls = _read_json(_root_path(args, args.urls))
         if not isinstance(urls, dict):
@@ -8875,6 +8892,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             report.coverage.append(
                 CoverageRow("url_baseline", "partial", f"not checked: pass --built to compare the new site with [meta] urls {args.urls}")
             )
+            required.append("url_baseline")
         else:
             raise UsageError("plan verify --urls needs --built NEW_SITE unless the baseline is a source baseline with no site routes")
         if no_site:

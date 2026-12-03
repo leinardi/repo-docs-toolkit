@@ -48,8 +48,8 @@ plan passes `plan validate`'s record checks: an incomplete or schema 1 plan hide
 file beside the plan that it does not declare is scanned. The report has no format to recognise,
 so it must be Markdown in the plan's own directory (a plan at the repository root has none) and not
 a published page. `plan validate` also refuses a record that holds something else, that the plan
-moves or edits, that apply's link rewrites would change, or that is one of apply's own files (the
-journal, `.staging/`, `.backups/`). A plan git ignores is refused, because the other plans it is
+moves or edits, that apply's link rewrites would change, that lies under a file apply writes, or
+that is one of apply's own files (the journal, `.staging/`, `.backups/`). A plan git ignores is refused, because the other plans it is
 checked against are found among the repository's files.
 
 `.staging/`, `.backups/` and `.apply-journal.json` exist only while an apply runs or after it was
@@ -223,8 +223,8 @@ python3 -I <skill-dir>/scripts/docstool.py drift --root <repo> --scope docs
 ```
 
 When the plan declares `[meta] urls`, verify uses it without `--urls`, and `--urls` must name
-that file; until it exists, or without `--built` for a baseline with routes, `url_baseline` stays
-partial. `--urls` without `--built` is accepted only for a source baseline with no routes. `url_baseline` is
+that file; until it exists, or without `--built` for a baseline with routes, `url_baseline` is
+partial and verify exits 3. `--urls` without `--built` is accepted only for a source baseline with no routes. `url_baseline` is
 then `not_applicable`, and `github_urls` compares every old path and anchor at its original path.
 Without `--urls`, a repository with no site exits 3, because its GitHub URLs went unchecked.
 
