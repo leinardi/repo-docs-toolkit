@@ -1600,10 +1600,13 @@ def load_site(repo: Repo, report: Report, prefer_mkdocs: bool = False) -> Site:
     for a build with MkDocs (site-build --generator mkdocs)."""
     site = Site()
     if repo.symlinks:
-        outside = sorted(name for name, target in repo.symlinks.items() if target is None)
+        # a link that leaves the root or dangles, or leads to a file the scan does not list (ignored)
+        outside = sorted(
+            name for name, target in repo.symlinks.items() if target is None or ((repo.root / target).is_file() and target not in repo.file_set)
+        )
         reason = f"{len(repo.symlinks)} symlinks, not scanned; links through them resolve to their targets, scanned at their own path"
         if outside:
-            reason += "; not followed (outside the repository or dangling): " + ", ".join(outside[:10])
+            reason += "; not followed (outside the repository, dangling, or to a file the scan skips): " + ", ".join(outside[:10])
         report.coverage.append(CoverageRow("symlinks", "partial" if outside else "complete", reason))
     toml_path, yaml_path = "zensical.toml", "mkdocs.yml"
     if not repo.exists(yaml_path) and repo.exists("mkdocs.yaml"):
@@ -1905,7 +1908,7 @@ def plan_artifacts(repo: Repo) -> set[str]:
             # a declared baseline or inventory only when it is one: docstool's own JSON, inside the checkout
             path = meta.get(key)
             if isinstance(path, str) and _inside(repo, path) and _is_declared_record(key, repo.text(path)[0]):
-                out.add(path)
+                out.add(str(PurePosixPath(path)))  # the scan's spelling: ./x.json is x.json
     return out
 
 
@@ -1943,7 +1946,8 @@ def _is_record_text(rel: str, text: str | None) -> bool:
     if name.startswith("review-receipts"):
         return set(data) == {"receipts"} and isinstance(data["receipts"], list)
     if name == "apply-log.json":
-        return {"status", "plan_sha256", "paths"} <= set(data)
+        # what _finalise writes
+        return data.get("status") == "completed" and isinstance(data.get("plan_sha256"), str) and isinstance(data.get("paths"), dict)
     if name == "urls.json":
         return data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
     if name == "blocks.json":
@@ -6254,6 +6258,8 @@ def _receipt_plans(repo: Repo, rel: str) -> set[str]:
         return set()
     data = _read_json(repo.root / rel)
     receipts = data.get("receipts") if isinstance(data, dict) else None
+    if (repo.root / rel).exists() and not isinstance(receipts, list):
+        raise UsageError(f'{rel}: not a receipts file (expected {{"receipts": [...]}})')
     return {str(r["plan"]) for r in receipts or [] if isinstance(r, dict) and r.get("plan")}
 
 
@@ -6274,7 +6280,8 @@ def _plan_file_name(context: PlanContext, name: str) -> str:
         and _is_plan_text(repo.text(rel)[0] or "")
     )
     # two plan names that map to one file (plan-2.toml and 2.toml) would share mappings and receipts
-    clash = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == own]
+    # compared without case: on a case-insensitive checkout Mappings-2.toml is mappings-2.toml
+    clash = [s for s in siblings if _own_name(s, MAPPINGS_NAME).lower() == own.lower()]
     if clash:
         raise UsageError(f"{plan.rel} and {', '.join(clash)} would share {own} and {plan.own(RECEIPTS_NAME)}: rename one of the plans")
     if own == legacy:
@@ -6296,7 +6303,9 @@ def _plan_file_name(context: PlanContext, name: str) -> str:
     # or one without its own mappings yet (the ambiguity check names the files when that one loads)
     orphaned = (root / own).exists() and (root / receipts).exists() and not (root / own_receipts).exists()
     owners = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == legacy or not (root / _own_name(s, MAPPINGS_NAME)).exists()]
-    if orphaned and (not owners or plan.rel in _receipt_plans(repo, receipts)):
+    # receipts that name their plans say whose they are; only older ones leave it to the siblings
+    recorded = _receipt_plans(repo, receipts) if orphaned else set()
+    if orphaned and (plan.rel in recorded if recorded else not owners):
         raise UsageError(f"{own} exists but its receipts are still in {receipts}: rename {receipts} to {own_receipts} too")
     if (root / own).exists() or not (root / legacy).exists():
         return plan.own(name)
@@ -8287,6 +8296,7 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
     if baseline is None:
         return
     by_hash = {b["hash"]: b for b in baseline}
+    digest = _baseline_digest(baseline)
     receipts = []
     review = []
     for entry in _load_mappings(context):
@@ -8314,7 +8324,7 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
             {
                 "id": entry["id"],
                 "plan": context.plan.rel,
-                "baseline_sha256": _baseline_digest(baseline),
+                "baseline_sha256": digest,
                 "entry_sha256": _entry_digest(entry),
                 "baseline": entry.get("blocks", []),
                 "destination": destination,
@@ -8713,10 +8723,11 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         except _SearchLimitError as error:
             gave_up.append(f"{file} {' > '.join(path) or '(top)'}: {error}")
             continue
+        # a row whose placement already holds a receipt needs no second one to sit out of order
         omitted = [
             (("order", position), [("rewritten", *k) for k in options[index]])
             for index, (_, position) in enumerate(members)
-            if chain is not None and index not in chain
+            if chain is not None and index not in chain and ("placed", position) not in receipts_left.at
         ]
         if chain is not None:
             searchable.append((members, indexes, [not o for o in options], hashes, options, capacity))
@@ -9016,7 +9027,9 @@ def _order_receipts(matcher: _ReceiptMatcher, groups: list[tuple[Any, ...]], lim
         members, *_, options, _capacity = groups[at]
         for left_out in choices(groups[at]):
             saved = matcher.state()
-            rows = [(("order", members[i][1]), [("rewritten", *k) for k in options[i]]) for i in left_out]
+            rows = [
+                (("order", members[i][1]), [("rewritten", *k) for k in options[i]]) for i in left_out if ("placed", members[i][1]) not in matcher.at
+            ]
             tick()
             if matcher.add(rows):
                 if solve(at + 1):

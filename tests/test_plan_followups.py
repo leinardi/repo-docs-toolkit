@@ -1107,9 +1107,12 @@ def test_an_empty_mappings_file_for_a_new_plan_is_not_a_migration(tmp_path: Path
     (repo / ART / "plan-2.toml").write_text(plan, encoding="utf-8")
     (repo / ART / "mappings.toml").write_text("", encoding="utf-8")
     (repo / ART / "review-receipts.json").write_text('{"receipts": []}', encoding="utf-8")
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
-    assert result.returncode != 2, result.stderr
+    blocks = json.loads((repo / ART / "blocks.json").read_text(encoding="utf-8"))["blocks"]
+    (repo / ART / "mappings-2.toml").write_text(f'[[dropped]]\nid = "second"\nblocks = ["{blocks[0]["hash"]}"]\nproof = "x"\n', encoding="utf-8")
+    _, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    unreviewed = [f for f in report["findings"] if f["check"] == "mapping-unreviewed"]
+    # it reads its own mappings, not the shared ones
+    assert [(f["file"], "second" in f["message"]) for f in unreviewed] == [(f"{ART}/mappings-2.toml", True)], report["findings"]
 
 
 def test_a_receipt_is_bound_to_where_its_blocks_were(tmp_path: Path) -> None:
@@ -1216,7 +1219,7 @@ def test_a_fixed_name_record_must_have_its_shape() -> None:
     assert f"{ART}/blocks.json" not in module.plan_artifacts(module.Repo(repo))
 
 
-def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path) -> None:
+def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
     write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
     plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
@@ -1227,7 +1230,82 @@ def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path) -> None:
     secret.write_text(json.dumps({"receipts": [{"plan": f"{ART}/plan-2.toml"}]}), encoding="utf-8")
     (repo / ART / "review-receipts.json").symlink_to(secret)
     module = load_module("docstool_receipts_outside", DOCSTOOL)
+
+    def never(_path: Path) -> None:
+        raise AssertionError("the receipts file was read")
+
+    monkeypatch.setattr(module, "_read_json", never)
     assert module._receipt_plans(module.Repo(repo), f"{ART}/review-receipts.json") == set()
     # had the file been read, the plan it names would have been told to rename it
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
-    assert "rename" not in result.stderr
+    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    assert report["command"] == "plan"
+    assert code in (0, 1, 3), report
+
+
+# --- fifth review of PR 20 ------------------------------------------------------------------------
+
+
+def test_a_declared_baseline_is_excluded_under_the_scan_spelling() -> None:
+    module = load_module("docstool_declared_spelling", DOCSTOOL)
+    repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
+    (repo / "plan.toml").write_text(PLAN_META + 'blocks = "./snapshots/base.json"\n', encoding="utf-8")
+    (repo / "snapshots").mkdir()
+    (repo / "snapshots" / "base.json").write_text('{"tool": "docstool", "blocks": []}', encoding="utf-8")
+    assert "snapshots/base.json" in module.plan_artifacts(module.Repo(repo))
+
+
+def test_a_malformed_receipts_file_is_a_usage_error(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / ART / "review-receipts.json").write_text('{"receipts": 1}', encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "approve", "--mappings", "--by", "Owner", "--root", str(repo))
+    assert result.returncode == 2
+    assert "not a receipts file" in result.stderr
+
+
+def test_one_receipt_covers_a_moved_warning_that_is_also_out_of_order(tmp_path: Path) -> None:
+    warning = "Warning: never do this."
+    repo = repo_with(tmp_path, {"docs/a.md": f"# A\n\n- {warning}\n- plain\n", "docs/z.md": "# Z\n\nZ text.\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / "docs" / "a.md").write_text("# A\n\n- plain\n", encoding="utf-8")
+    (repo / "docs" / "z.md").write_text(f"# Z\n\nZ text.\n\n- {warning}\n", encoding="utf-8")
+    approved(repo, [(warning, "docs/z.md", None)])
+    code, report = docstool_json(repo, "plan", "verify")
+    assert code == 0, report["findings"]
+
+
+def test_a_symlink_to_a_file_the_scan_skips_is_incomplete_coverage(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/index.md": "# Home\n", ".gitignore": "private/\n"})
+    (repo / "private").mkdir()
+    (repo / "private" / "notes.md").write_text("# Notes\n", encoding="utf-8")
+    (repo / "docs" / "alias.md").symlink_to("../private/notes.md")
+    code, report = docstool_json(repo, "inventory")
+    assert code == 3
+    assert "symlinks" in report["summary"]["incomplete"]
+
+
+def test_receipts_that_name_their_plan_decide_the_migration(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
+    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
+    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")
+    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
+    (repo / ART / "mappings-archive.toml").write_text("", encoding="utf-8")
+    (repo / ART / "review-receipts.json").write_text(json.dumps({"receipts": [{"id": "m1", "plan": f"{ART}/archive.toml"}]}), encoding="utf-8")
+    _, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    assert report["command"] == "plan"
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
+    assert result.returncode == 2
+    assert "review-receipts-archive.json" in result.stderr
+
+
+def test_plan_names_that_differ_only_in_case_are_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
+    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")
+    (repo / ART / "Archive.toml").write_text(plan, encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
+    assert result.returncode == 2
+    assert "would share" in result.stderr
