@@ -34,6 +34,14 @@ Everything the restructure produces lives in `docs/internal/restructure/`:
 | `review-receipts.json` | `plan approve --mappings` | The owner's review of each mapping |
 | `apply-log.json` | `plan apply --write` | The completed apply |
 
+A second plan in the same directory has mappings and receipts of its own, named after it:
+`plan-2.toml` reads `mappings-2.toml` and `review-receipts-2.json` (any other name, such as
+`archive.toml`, gets `mappings-archive.toml`), because they name blocks of its own baseline. A plan with another name that already has a
+`mappings.toml` from before keeps reading it while no `plan.toml` or other plan sits beside it;
+otherwise `plan` stops and names the files to rename. So start a second plan's own mappings file
+(`mappings-2.toml`, empty at first) before its first `plan mappings`, `approve --mappings` or
+`verify`: the first plan's `mappings.toml` beside it is then never read for it.
+
 `.staging/`, `.backups/` and `.apply-journal.json` exist only while an apply runs or after it was
 interrupted. The directory is internal: it must sit under an `exclude_docs` rule so it is never
 published. Builds go to `<scratch>`, outside the repository.
@@ -145,16 +153,21 @@ clean when apply starts.
 
 Then do the agent work the plan cannot: merge the content of `merge` sources into their target
 (never remove a merged source by hand: archive each one through a follow-up plan, an `[[archive]]`
-entry with a status line that also adds its redirect; only when the owner wants it gone (G5) does
-it get an approved `[[delete]]` entry, which validate accepts once every block of the source
-exists in the target),
-rewrite pages that need it, rename headings named by `anchor` entries, update the nav, and add
+entry with a status line that also adds its redirect). Archiving is the realistic end of a merge:
+a `[[delete]]` entry, even an approved one (G5), passes validate only when every block of the
+source exists word for word in another doc, and a merge almost always rewords or leaves out
+something. When validate refuses a delete it lists the blocks found nowhere else; tell the owner
+and archive the file instead.
+Also rewrite the pages that need it, rename headings named by `anchor` entries, update the nav, and add
 anything the report promised. Record every block you reword or drop on purpose in
 `mappings.toml` as you go. The link rewrites and the `reference` edits apply made need no
-mapping. Apply also respells a link label that is exactly its target's old path. It leaves two
-kinds alone, and the dry run lists them under "Link labels that spell an old path": labels in
-headings, because they set the anchor, and reference-style labels. Fix those by hand (a mapping,
-since the text changed; a heading also needs an `[[anchor]]` decision).
+mapping. Apply also respells a link label that is exactly its target's old path, or exactly its
+old file name (the label `port.md` of a link to `../port.md` becomes `rust.md` when the page
+moves to `rust.md`). It leaves the others
+alone, and the dry run lists them under "Link labels that spell an old path": labels in headings,
+because they set the anchor; reference-style labels; and labels that hold the old path or file
+name among other words, or wrap across lines (`[docs/README.md section Precedence]`). Fix those by
+hand (a mapping, since the text changed; a heading also needs an `[[anchor]]` decision).
 
 Three fixes almost every restructure needs after apply:
 
@@ -166,7 +179,13 @@ Three fixes almost every restructure needs after apply:
   repository's wrap width (`house_style.wrap_p95`, the markdownlint `line_length`). Rewrap
   those paragraphs and list items; whitespace changes need no mapping. A line that holds only an
   unbreakable URL may stay long. When the repository sets a markdownlint `line_length`, the dry run
-  lists these lines under "Wrap warnings", judged by MD013's default options.
+  lists these lines under "Wrap warnings", judged by MD013's default options. It also lists the
+  lines of other files (code comments, workflows, TOML, Makefiles) that a `[[reference]]` edit
+  pushes past the wrap width. Rewrap only the paragraph or comment each listed line sits in, by
+  moving words between its lines; leave every other long line alone. MD013 accepts a line whose
+  last word starts within the limit, so a line the dry run does not list is not a lint failure.
+  `git diff --word-diff` must then show no changed word. Keep a string a program prints (a
+  workflow `echo`, an error message) on one line.
 - **README content moved into the docs** (repo-readme, gate R4). The README is in the baseline,
   so what leaves it needs a `rewritten` mapping to its new page, even when the text is unchanged:
   the mapping is what tells verify that a warning moved there on purpose.
@@ -296,13 +315,13 @@ Entries are arrays of tables; paths are relative to the repository root:
 | --- | --- | --- |
 | `[[move]]` | `from`, `to`, optional `redirect_to` | Moves the file, rewrites links, adds a redirect when the source was published |
 | `[[archive]]` | `from`, `to`, `status`, optional `redirect_to` | A move plus the status line `> **Status:** <status>` under the title |
-| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file, promoted to a title; `status` writes the status line under it, which a section going to `internal/history/` needs |
+| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file, promoted to a title; `status` writes the status line under it, which a section going to `internal/history/` needs. A file can be split several times, by sections that do not nest. Several sections can go to one file: it takes the source's H1 as its title, the sections become H2s in their source order, and every split into it gives the same `status`; an H1 cannot be gathered. Validate refuses a split that would hand a heading left behind the anchor of a same-named heading that moves (rename one first) |
 | `[[merge]]` | `from` (list), `into` | Declares a merge you do by hand after apply; apply itself leaves both files alone |
 | `[[anchor]]` | `file`, `from`, `to` | Re-points links to `file#from` at `#to`; you rename the heading |
 | `[[stub]]` | `path`, `target`, optional `title` | Writes a one-line "This page moved" page |
-| `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old` (exactly once on that line) outside the docs: code, tests, CI (gate G10) |
+| `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old` (exactly once on that line) outside the docs: code, tests, CI (gate G10). With `new` equal to `old` it changes nothing and records that the citation stays as written, such as a record's text (G7) |
 | `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate (gate G5) |
-| `[[freeze]]` | `paths` | Must not change; a trailing `/` covers a directory |
+| `[[freeze]]` | `paths` | Must not change at all: validate refuses a plan that moves, deletes or edits it, link rewrites included; a trailing `/` covers a directory. When only the path must stay (a page code or a shipped app links to), use `keep`: the citation already stops a move |
 | `[[keep]]` | `paths` | Stays as it is; covers the file for the coverage rule |
 | `[[decision]]` | `id`, `question`, `answer` | An open question; validate refuses while `answer` is empty |
 
@@ -313,6 +332,14 @@ config. Apply also rewrites the links that point at a moved page: in every Markd
 the docs directory, and in the Markdown files outside it that `[meta.sources]` declares. A link
 to a moved page from an undeclared file outside the docs is a `plan-inbound` finding: declare the
 file (gate G10) or add a `[[reference]]` edit for the line.
+
+Validate also treats as a citation a mention of a directory under the docs that the plan empties
+(`docs/engineering/qa/`, `docs/runs/<version>.md`), anywhere in the repository except in the
+plan's own records and in files the plan archives. A bare file name (`release.md`,
+`runbook.md section 5`) in prose (docs, root Markdown, agent files) still names its file after a
+move that keeps the name, as long as no other doc has that name; in code, tests, CI and build
+files it still needs a `[[reference]]` entry, because a program may open it relative to its
+working directory.
 
 Redirects: a moved published page gets one automatically in Zensical's
 `[project.plugins.redirects.redirect_maps]` or the MkDocs redirects plugin's `redirect_maps` (which
@@ -350,8 +377,16 @@ now. Editing any of them afterwards invalidates that receipt, and `plan verify` 
 reviewed again. Mappings never touch the plan's own approval.
 
 `plan mappings` prints a skeleton of this file to stdout, one entry per block occurrence still
-unaccounted for, with `to` left empty. It writes no file, so redirect it to a scratch path and merge
-it by hand. An entry with an empty `to` or `reason` cannot be approved.
+unaccounted for, with `to` left empty. Blocks that verify found out of place (`context-lost`) or
+out of order (`order-changed`) get an entry too, with `to` and `heading` filled in where they
+are now. It writes no file, so redirect it to a scratch path and merge it by hand. An entry with
+an empty `to` or `reason` cannot be approved.
+
+An `order-changed` finding clears when every list item or table row out of order is named by a
+reviewed mapping (the rest keep their order); each mapping's receipt excuses one block once, so a
+block it already accounts for as missing is not excused again as out of order. When a list or
+table is too large to settle, the `order` coverage row is `partial` and verify exits 3. A page whose title (its H1) was renamed keeps its
+blocks in place: the title is not part of the heading path verify compares.
 
 A GitHub URL that a no-site restructure loses on purpose is accepted with a `[[github_loss]]` entry,
 reviewed like a mapping. `page = true` accepts a path that no longer exists; for a page that still
@@ -402,4 +437,7 @@ Each of these was found in a real docs collection; check for each one.
 A restructure that touches more than about 30 files, or needs many mappings, is split into
 several plans run in sequence, each through all six stages: for example, first archive the
 records, then move the published pages, then split mixed pages. Each plan gets its own approval;
-write the next plan only after the previous one verified.
+write the next plan only after the previous one verified. Each plan also gets its own block
+baseline (taken after the previous plan was applied, named in its `[meta] blocks`) and its own
+mappings and receipts (Artifacts); run every `plan` command of the next plan with
+`--plan docs/internal/restructure/plan-2.toml`.

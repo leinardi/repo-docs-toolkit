@@ -23,13 +23,13 @@ Entries are arrays of tables. Paths are relative to the repository root.
 | --- | --- | --- |
 | `[[move]]` | `from`, `to`, optional `redirect_to` | Moves the file, rewrites links, adds a redirect when the source was published |
 | `[[archive]]` | `from`, `to`, `status`, optional `redirect_to` | A move plus the status line `> **Status:** <status>` under the title |
-| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file; `status` writes the status line under its title |
+| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file; `status` writes the status line under its title. A file can be split several times, by sections that do not nest; several sections sent to one file go under the source's title, in source order |
 | `[[merge]]` | `from` (list), `into` | Declares a merge the agent does by hand after apply |
 | `[[anchor]]` | `file`, `from`, `to` | Re-points links to `file#from` at `#to` |
 | `[[stub]]` | `path`, `target`, optional `title` | Writes a one-line "This page moved" page |
-| `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old`, exactly once on that line, in a file outside the docs |
+| `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old`, exactly once on that line, in a file outside the docs; with `new` equal to `old` it records a citation that stays as written |
 | `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate |
-| `[[freeze]]` | `paths` | Must not change; a trailing `/` covers a directory |
+| `[[freeze]]` | `paths` | Must not change at all, link rewrites included; a trailing `/` covers a directory. For a path that must stay while its links are rewritten, use `[[keep]]` |
 | `[[keep]]` | `paths` | Stays as it is |
 | `[[decision]]` | `id`, `question`, `answer` | An open question; `plan validate` refuses while `answer` is empty |
 
@@ -80,12 +80,15 @@ reason = "the owner renamed this section"
 ```
 
 `docstool plan mappings` prints a skeleton of this file to stdout, one entry per block occurrence
-still unaccounted for. It writes no file, and an entry left with an empty `to` or `reason` cannot be
-approved.
+still unaccounted for, and one per block found out of its section or out of its order. It writes no
+file, and an entry left with an empty `to` or `reason` cannot be approved.
 
 `docstool plan approve --mappings` prints each mapping's text for you to review and writes a
 receipt for it to `review-receipts.json`. Changing the mapping, its baseline blocks or its
 destination afterwards invalidates the receipt.
+
+A plan with another file name has mappings and receipts of its own next to it: `plan-2.toml` reads
+`mappings-2.toml` and writes `review-receipts-2.json`.
 
 A `[[github_loss]]` entry accepts a GitHub URL that a restructure of a repository with no site loses
 on purpose. `page = true` accepts a path that no longer exists; for a page that still exists,
