@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit's review settings for this repository (docs.coderabbit.ai/reference/configuration).
+# The review rules themselves are not repeated here: CodeRabbit reads AGENTS.md and the skills
+# under .agents/skills/ as code guidelines by default. This file only says what not to review and
+# which of its linters to leave to the commit hooks.
+language: en-US
+
+reviews:
+  profile: chill
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # Dependency bumps are left to CI: the pre-commit hooks, the tests and the docs build.
+    ignore_usernames:
+      - dependabot[bot]
+
+  # Copies of a file reviewed elsewhere (here or upstream), generated lock files and verbatim
+  # third-party text. The canonical docstool.py and home.css under skills/ are reviewed.
+  path_filters:
+    - "!skills/repo-readme/scripts/docstool.py"
+    - "!skills/zensical-site/scripts/docstool.py"
+    - "!docs/stylesheets/home.css"
+    - "!.mk/.mk-common-version"
+    - "!.mk/help.mk"
+    - "!.mk/pre-commit.mk"
+    - "!.mk/zensical.mk"
+    - "!scripts/bootstrap-mk-common.sh"
+    - "!requirements/a11y.txt"
+    - "!tools/docs/uv.lock"
+    - "!skills/repo-readme/assets/CODE_OF_CONDUCT.contributor-covenant.md"
+
+  # The commit hooks and CI already run these, with the repository's own configuration.
+  tools:
+    actionlint:
+      enabled: false
+    checkmake:
+      enabled: false
+    markdownlint:
+      enabled: false
+    ruff:
+      enabled: false
+    shellcheck:
+      enabled: false
+    yamllint:
+      enabled: false
+
+chat:
+  art: false
