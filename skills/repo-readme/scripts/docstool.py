@@ -41,6 +41,7 @@ run incomplete (exit 3) instead of clean.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import hashlib
 import html
@@ -1921,7 +1922,15 @@ def _is_plan_record(role: str, rel: str, text: str | None) -> bool:
             data = tomllib.loads(text)
         except tomllib.TOMLDecodeError:
             return False
-        return set(data) <= set(MAPPING_TYPES)
+        # what _load_mappings accepts: arrays of tables, each with a list of string blocks
+        return set(data) <= set(MAPPING_TYPES) and all(
+            isinstance(entries, list)
+            and all(
+                isinstance(entry, dict) and isinstance(entry.get("blocks", []), list) and all(isinstance(b, str) for b in entry.get("blocks", []))
+                for entry in entries
+            )
+            for entries in data.values()
+        )
     if role in ("blocks", "inventory"):
         return _is_declared_record(role, text)
     try:
@@ -6275,6 +6284,12 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
         if problem:
             problems.append(f"[meta] {key} {value!r}: {problem}")
             continue
+        parents = [str(parent) for parent in reversed(PurePosixPath(value).parents) if str(parent) != "."]
+        blocked = next((p for p in parents if (repo.root / p).exists() and not (repo.root / p).is_dir()), None)
+        if blocked:
+            # nothing can ever be written there: apply would fail only after changing the documents
+            problems.append(f"[meta] {key} {value} lies under {blocked}, which is not a directory")
+            continue
         names = [part.casefold() for part in PurePosixPath(value).parts]
         if (
             names[-1] in (JOURNAL_NAME, JOURNAL_NAME + ".tmp")
@@ -6356,11 +6371,13 @@ def _paths_of(entry: dict[str, Any], key: str) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
 
 
-def load_plan(repo: Repo, rel: str) -> Plan:
+def load_plan(repo: Repo, rel: str, *, recovering: bool = False) -> Plan:
     if not rel.lower().endswith(".toml"):
         # only a .toml file is found as a plan, so only one can declare records the scan skips
         raise UsageError(f"{rel}: a plan is a .toml file")
-    if (repo.root / rel).is_file() and rel not in repo.file_set:
+    # recovery authenticates the plan by its journal instead, so a plan ignored since the
+    # interruption can still be resumed or rolled back
+    if not recovering and (repo.root / rel).is_file() and rel not in repo.file_set:
         # other plans are found among the repository's files; a plan git ignores could share their
         # records unseen
         raise UsageError(f"{rel} is ignored by git: a plan must be one of the repository's files, as the plans it is checked against are")
@@ -6387,7 +6404,7 @@ class PlanContext:
                 "markdown", "partial" if self.corpus.unreadable else "complete", ", ".join(self.corpus.unreadable) or f"{len(self.corpus.docs)} files"
             )
         )
-        self.plan = load_plan(self.repo, _plan_rel(self.repo, str(args.plan)))
+        self.plan = load_plan(self.repo, _plan_rel(self.repo, str(args.plan)), recovering=args.action in ("resume", "rollback"))
         # what verify found, for the mappings scaffold
         self.baseline: list[dict[str, Any]] | None = None
         self.unmatched: list[int] = []  # baseline positions with no block left, one per occurrence
@@ -7666,9 +7683,10 @@ def _cleanup(root: Path, art: Path, journal: dict[str, Any] | None, *, keep_log:
         if (art / name).exists():
             shutil.rmtree(art / name)
     if journal is not None:
-        (root / journal["log_tmp"]).unlink(missing_ok=True)
-        if not keep_log:
-            (root / journal["log"]).unlink(missing_ok=True)
+        # a log path that cannot be removed never keeps recovery from clearing the journal
+        for rel in [journal["log_tmp"]] + ([] if keep_log else [journal["log"]]):
+            with contextlib.suppress(OSError):
+                (root / rel).unlink(missing_ok=True)
 
 
 def _restore(root: Path, art: Path, index: int, entry: dict[str, Any]) -> None:

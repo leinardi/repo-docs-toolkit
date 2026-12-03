@@ -1421,3 +1421,47 @@ def test_recovery_ignores_record_problems_that_appear_after_the_interruption(tmp
     assert code == 0, report
     assert not (repo / ART / ".apply-journal.json").exists()
     assert json.loads((repo / ART / "apply-log.json").read_text(encoding="utf-8"))["status"] == "completed"
+
+
+# --- third review of the schema 2 redesign ------------------------------------------------------
+
+
+def test_a_record_under_an_existing_file_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"apply_log": "docs/page.md/log.json"})
+    assert plan_findings(repo, f"{ART}/plan.toml") == ["[meta] apply_log docs/page.md/log.json lies under docs/page.md, which is not a directory"]
+    # a nested log under a directory is fine
+    declare(repo / ART / "plan.toml", apply_log=f"{ART}/logs/apply.json")
+    assert plan_findings(repo, f"{ART}/plan.toml") == []
+
+
+@pytest.mark.parametrize(
+    "mappings", ['rewritten = ["docs/old.md"]\n', '[[dropped]]\nid = "m1"\nblocks = "abc"\n', '[[dropped]]\nid = "m1"\nblocks = [1]\n']
+)
+def test_a_malformed_mappings_file_is_not_a_record(tmp_path: Path, mappings: str) -> None:
+    module = load_module("docstool_malformed_mappings", DOCSTOOL)
+    repo = repo_with(tmp_path, {f"{ART}/plan.toml": plan_meta(), f"{ART}/mappings.toml": mappings})
+    assert f"{ART}/mappings.toml" not in module.plan_artifacts(module.Repo(repo))
+
+
+def test_an_ignored_plan_can_still_recover_its_own_journal(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / ART / ".apply-journal.json").write_text(journal_of(f"{ART}/plan.toml"), encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text(f"{ART}/plan.toml\n", encoding="utf-8")
+    assert run_script(DOCSTOOL, "plan", "verify", "--root", str(repo)).returncode == 2
+    code, report = docstool_json(repo, "plan", "rollback")
+    assert code == 0, report
+    assert not (repo / ART / ".apply-journal.json").exists()
+
+
+def test_rollback_clears_the_journal_when_its_log_path_is_unusable(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"apply_log": f"{ART}/logs/apply.json"})
+    journal = json.loads(journal_of(f"{ART}/plan.toml"))
+    journal.update(log=f"{ART}/logs/apply.json", log_tmp=f"{ART}/logs/.apply.json.0a1b2c.docstool-tmp")
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    (repo / ART / "logs").write_text("now a file\n", encoding="utf-8")  # the log's directory became a file
+    code, report = docstool_json(repo, "plan", "rollback")
+    assert code == 0, report
+    assert not (repo / ART / ".apply-journal.json").exists()

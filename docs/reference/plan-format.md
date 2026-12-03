@@ -23,12 +23,12 @@ A restructure is driven by `docs/internal/restructure/plan.toml`. docstool reads
 docstool reads and writes the records `[meta]` names and no others, and skips them when it looks for
 citations of moved pages, but only for a plan whose records all pass validation. Each record must
 hold what docstool writes for its role, and may not be a file the plan moves or edits, a file
-apply's link rewrites would change, a path under a file apply writes, or one of apply's own files
-(the journal, `.staging/`, `.backups/`). The report must be Markdown in the plan's own directory,
-never a published page. Two plans never share a mappings file, a receipts file or an apply log; they
-may share a baseline or a report. `plan verify` compares the declared `urls` baseline, and `--urls`
-may only repeat it. A plan git ignores is refused. A schema 1 plan, which found its records by name,
-is refused with the `[meta]` lines to add.
+apply's link rewrites would change, a path under a file (existing or written by apply), or one of
+apply's own files (the journal, `.staging/`, `.backups/`). The report must be Markdown in the plan's
+own directory, never a published page. Two plans never share a mappings file, a receipts file or an
+apply log; they may share a baseline or a report. `plan verify` compares the declared `urls`
+baseline, and `--urls` may only repeat it. A plan git ignores is refused, except by recovery. A
+schema 1 plan, which found its records by name, is refused with the `[meta]` lines to add.
 
 ## Entries
 

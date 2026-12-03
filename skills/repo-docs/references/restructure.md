@@ -48,9 +48,10 @@ plan passes `plan validate`'s record checks: an incomplete or schema 1 plan hide
 file beside the plan that it does not declare is scanned. The report has no format to recognise,
 so it must be Markdown in the plan's own directory (a plan at the repository root has none) and not
 a published page. `plan validate` also refuses a record that holds something else, that the plan
-moves or edits, that apply's link rewrites would change, that lies under a file apply writes, or
-that is one of apply's own files (the journal, `.staging/`, `.backups/`). A plan git ignores is refused, because the other plans it is
-checked against are found among the repository's files.
+moves or edits, that apply's link rewrites would change, that lies under a file (one that exists or
+one apply writes), or that is one of apply's own files (the journal, `.staging/`, `.backups/`). A plan git ignores is refused, because the other plans it is
+checked against are found among the repository's files; `plan resume` and `plan rollback` accept
+it, because its journal names it.
 
 `.staging/`, `.backups/` and `.apply-journal.json` exist only while an apply runs or after it was
 interrupted. The directory is internal: it must sit under an `exclude_docs` rule so it is never
