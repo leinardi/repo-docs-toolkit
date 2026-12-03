@@ -23,7 +23,7 @@ Entries are arrays of tables. Paths are relative to the repository root.
 | --- | --- | --- |
 | `[[move]]` | `from`, `to`, optional `redirect_to` | Moves the file, rewrites links, adds a redirect when the source was published |
 | `[[archive]]` | `from`, `to`, `status`, optional `redirect_to` | A move plus the status line `> **Status:** <status>` under the title |
-| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file; `status` writes the status line under its title. A file can be split several times, by sections that do not nest; several sections sent to one file go under the source's title, in source order |
+| `[[split]]` | `from`, `heading`, `to`, optional `status` | Moves the section under a heading (which must occur once) to a new file; `status` writes the status line under its title. A file can be split several times, by sections that do not nest; several sections sent to one file go under the source's title, in source order. A published page split to an unpublished file keeps a pointer that names the file without linking to it |
 | `[[merge]]` | `from` (list), `into` | Declares a merge the agent does by hand after apply |
 | `[[anchor]]` | `file`, `from`, `to` | Re-points links to `file#from` at `#to` |
 | `[[stub]]` | `path`, `target`, optional `title` | Writes a one-line "This page moved" page |
@@ -88,7 +88,10 @@ receipt for it to `review-receipts.json`. Changing the mapping, its baseline blo
 destination afterwards invalidates the receipt.
 
 A plan with another file name has mappings and receipts of its own next to it: `plan-2.toml` reads
-`mappings-2.toml` and writes `review-receipts-2.json`.
+`mappings-2.toml` and writes `review-receipts-2.json`; any other name, such as `archive.toml`,
+gets `mappings-archive.toml`. A plan with another name keeps reading a `mappings.toml` from before
+only while no other plan sits beside it; otherwise `plan` stops and names the files to rename.
+Creating the plan's own mappings file, empty at first, ends that fallback.
 
 A `[[github_loss]]` entry accepts a GitHub URL that a restructure of a repository with no site loses
 on purpose. `page = true` accepts a path that no longer exists; for a page that still exists,

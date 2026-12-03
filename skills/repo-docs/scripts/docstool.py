@@ -1888,10 +1888,25 @@ def plan_artifacts(repo: Repo) -> set[str]:
         meta = tomllib.loads(text)["meta"]
         directory = PurePosixPath(rel).parent
         out.add(rel)
-        out.update(str(directory / name) if str(directory) != "." else name for name in RESTRUCTURE_RECORDS)
-        out.update(_own_name(rel, name) for name in ("mappings.toml", "review-receipts.json"))
-        out.update(str(meta[key]) for key in ("blocks", "inventory") if isinstance(meta.get(key), str))
+        out.update(_own_name(rel, name) for name in ("mappings.toml", "review-receipts.json", "apply-log.json"))
+        if str(directory) != ".":
+            # a plan in its own directory owns the records named for it there; at the root these
+            # generic names (report.md) may be anyone's, so only what the plan declares is its own
+            out.update(str(directory / name) for name in RESTRUCTURE_RECORDS)
+        for key in ("blocks", "inventory"):
+            # a declared baseline or inventory only when it is one: docstool's own JSON
+            path = meta.get(key)
+            if isinstance(path, str) and _is_docstool_json(repo.text(path)[0]):
+                out.add(path)
     return out
+
+
+def _is_docstool_json(text: str | None) -> bool:
+    try:
+        data = json.loads(text or "")
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("tool") == "docstool"
 
 
 def scan_couplings(corpus: Corpus, report: Report) -> list[dict[str, Any]]:
@@ -4799,7 +4814,6 @@ def _prefix_maps_key(repo: Repo, rel: str, prefix: str, key_files: set[str]) -> 
         found = re.finditer(rf"\b(\w+)\s*(?::[^=\n]{{0,40}})?=\s*{re.escape(quoted)}", text)
         return [re.escape(quoted)] + [rf"\b{re.escape(m.group(1))}\b" for m in found]
 
-    strips = re.search(rf"\b(?:strip_prefix|trim_start_matches|TrimPrefix|removeprefix)\(\s*(?:{'|'.join(bound_to(prefix))})", text)
     # the conversion itself, on the stripped name: one expression that lowercases that name and
     # replaces the separator with a dot (keys are lowercase, variables uppercase); a lowercase or a
     # replace applied to something else (the value) proves nothing
@@ -4814,20 +4828,23 @@ def _prefix_maps_key(repo: Repo, rel: str, prefix: str, key_files: set[str]) -> 
             text,
         )
     }
-    lowers = r"(?:to_lowercase|to_ascii_lowercase|lower|casefold|toLowerCase)"
+    lowers = r"(?:to_lowercase|to_ascii_lowercase|lower|casefold|toLowerCase)\(\s*\)"
     to_dot = rf"(?:replace|replaceAll|replace_all)\(\s*(?:{separator})\s*,\s*[\"']\.[\"']\s*\)"
+    # calls that leave the text as it is; any other call (a trim, a slice) could change the key
+    neutral = r"(?:to_string|to_owned|as_str|as_ref|into|clone|String)\(\s*\)"
     converts = False
     for name in stripped:
         for chain in re.finditer(rf"\b{re.escape(name)}((?:\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))+)", text):
-            calls = re.findall(r"\.\s*(\w+\s*\((?:[^()]|\([^()]*\))*\))", chain.group(1))
-            if any(re.match(lowers, c) for c in calls) and any(re.fullmatch(to_dot, c.strip()) for c in calls):
+            calls = [c.strip() for c in re.findall(r"\.\s*(\w+\s*\((?:[^()]|\([^()]*\))*\))", chain.group(1))]
+            known = all(re.fullmatch(f"{lowers}|{to_dot}|{neutral}", c) for c in calls)
+            if known and any(re.fullmatch(lowers, c) for c in calls) and any(re.fullmatch(to_dot, c) for c in calls):
                 converts = True
         go = rf"strings\.ToLower\(\s*strings\.(?:Replace|ReplaceAll)\(\s*{re.escape(name)}\s*,\s*(?:{separator})\s*,\s*\"\.\""
         go_inner = rf"strings\.(?:Replace|ReplaceAll)\(\s*strings\.ToLower\(\s*{re.escape(name)}\s*\)\s*,\s*(?:{separator})\s*,\s*\"\.\""
         converts = converts or bool(re.search(go, text) or re.search(go_inner, text))
     module = str(PurePosixPath(rel).parent)
     tables = [f for f in key_files if str(PurePosixPath(f).parent) == module and len(_config_key_literals(repo.text(f)[0] or "")) >= 3]
-    return bool(strips) and bool(converts) and bool(tables)
+    return bool(stripped) and converts and bool(tables)
 
 
 def _implicit_env(name: str) -> bool:
@@ -4906,7 +4923,7 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
     flags: dict[str, set[str]] = defaultdict(set)
     readers: dict[str, list[str]] = defaultdict(list)
     mentioned: set[str] = set()
-    prefixes: dict[str, str] = {}
+    prefixes: dict[str, list[str]] = {}  # prefix -> every loader that declares it
     config_keys: dict[str, set[str]] = defaultdict(set)  # dotted keys the code spells as literals -> files
     flatten_unknown: list[str] = []
     rust_structs: set[str] = set()
@@ -4931,7 +4948,7 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
                 for name in env_readers(rel, text):
                     readers[name].append(rel)
                 for prefix in env_prefixes(rel, text):
-                    prefixes.setdefault(prefix, rel)
+                    prefixes.setdefault(prefix, []).append(rel)
                 for key in _config_key_literals(text):
                     config_keys[key].add(rel)
                 for argument in sorted(set(env_dynamic(rel, text))):
@@ -4968,12 +4985,13 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
                 "flags", "partial" if problems else "complete", "; ".join(problems) or f"{len(known_flags)} flags for {', '.join(sorted(binaries))}"
             )
         )
+    mappings_text = "; ".join(f"{p}* ({', '.join(files)})" for p, files in sorted(prefixes.items()))
     report.coverage.append(
         CoverageRow(
             "env",
             "partial" if unresolved else "complete",
             f"{len(readers)} variables read through language APIs"
-            + (f"; prefix mappings {', '.join(f'{p}* ({f})' for p, f in sorted(prefixes.items()))}" if prefixes else "")
+            + (f"; prefix mappings {mappings_text}" if prefixes else "")
             + (f"; {len(unresolved)} reads through a name docstool cannot resolve ({', '.join(unresolved[:5])})" if unresolved else ""),
         )
     )
@@ -5038,7 +5056,11 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
             continue
         mapped = next((p for p in sorted(prefixes, key=len, reverse=True) if name.startswith(p) and len(name) > len(p)), None)
         rest = name[len(mapped) :].lower() if mapped is not None else ""
-        if mapped is not None and "__" in rest and _prefix_maps_key(repo, prefixes[mapped], mapped, config_keys.get(rest.replace("__", "."), set())):
+        if (
+            mapped is not None
+            and "__" in rest
+            and any(_prefix_maps_key(repo, loader, mapped, config_keys.get(rest.replace("__", "."), set())) for loader in prefixes[mapped])
+        ):
             continue  # PREFIX_SECTION__KEY names a config key the loader's module spells as "section.key"
         if mapped is not None:
             add(
@@ -5048,7 +5070,7 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
                     "unverified",
                     rel,
                     number,
-                    f"{name} falls under the {mapped} prefix that {prefixes[mapped]} maps onto config keys; docstool cannot check the key",
+                    f"{name} falls under the {mapped} prefix that {', '.join(prefixes[mapped])} maps onto config keys; docstool cannot check the key",
                     suggestion="check the key it maps to against the config type the loader fills",
                 )
             )
@@ -5320,7 +5342,8 @@ def _check_paths(corpus: Corpus, scope: set[str], repo: Repo, add: Callable[[Fin
             if origin != "span" or not PATH_SPAN_RE.match(span) or "://" in span or span.startswith(("~", "/")):
                 continue
             target = _strip_dot_slash(span).rstrip("/")
-            if _placeholder(target) or not target or NOT_A_PATH_RE.search(target):
+            # a ./ prefix says the author meant a path: never take ./image/logo.png for a media type
+            if _placeholder(target) or not target or (not span.startswith("./") and NOT_A_PATH_RE.search(target)):
                 continue
             if repo.exists(target) or repo.exists(normalize_path(base_dir, target) or ""):
                 continue
@@ -6121,16 +6144,33 @@ def _own_name(plan_rel: str, name: str) -> str:
 def _plan_file(context: PlanContext, name: str) -> str:
     """The mappings or receipts file of this plan; a plan written before per-plan names keeps the
     shared mappings.toml and review-receipts.json while no other plan can own them."""
-    plan, root = context.plan, context.repo.root
+    plan, repo, root = context.plan, context.repo, context.repo.root
     own, legacy = plan.own(MAPPINGS_NAME), plan.artifact(MAPPINGS_NAME)
-    if own == legacy or (root / own).exists() or not (root / legacy).exists():
-        return plan.own(name)
-    directory = root / plan.directory
-    others = sorted(
-        str(PurePosixPath(plan.directory) / p.name)
-        for p in directory.glob("*.toml")
-        if p.name != PurePosixPath(plan.rel).name and _is_plan_text(p.read_text(encoding="utf-8", errors="replace"))
+    siblings = sorted(
+        rel
+        for rel in repo.files
+        if rel.endswith(".toml") and rel != plan.rel and str(PurePosixPath(rel).parent) == plan.directory and _is_plan_text(repo.text(rel)[0] or "")
     )
+    # two plan names that map to one file (plan-2.toml and 2.toml) would share mappings and receipts
+    clash = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == own]
+    if clash:
+        raise UsageError(f"{plan.rel} and {', '.join(clash)} would share {own} and {plan.own(RECEIPTS_NAME)}: rename one of the plans")
+    if own == legacy:
+        # plan.toml's own names are the shared ones: another plan written before per-plan names,
+        # with no file of its own yet, may own them
+        if (root / legacy).exists():
+            owners = [s for s in siblings if not (root / _own_name(s, MAPPINGS_NAME)).exists()]
+            if owners:
+                raise UsageError(
+                    f"{legacy} and {plan.artifact(RECEIPTS_NAME)} may belong to {plan.rel} or to {', '.join(owners)}."
+                    f" If they are {owners[0]}'s, rename them to {_own_name(owners[0], MAPPINGS_NAME)} and"
+                    f" {_own_name(owners[0], RECEIPTS_NAME)}; if they are {plan.rel}'s, create an empty"
+                    f" {_own_name(owners[0], MAPPINGS_NAME)} for {owners[0]}"
+                )
+        return own if name == MAPPINGS_NAME else plan.own(name)
+    if (root / own).exists() or not (root / legacy).exists():
+        return plan.own(name)
+    others = siblings
     if others:
         receipts, own_receipts = plan.artifact(RECEIPTS_NAME), plan.own(RECEIPTS_NAME)
         raise UsageError(
@@ -6471,7 +6511,7 @@ def _validate_entries(context: PlanContext, couplings: list[dict[str, Any]]) -> 
         rel = str(entry.get("path", ""))
         if needs_source(rel, "delete"):
             covered.add(rel)
-            missing = _deletion_missing(corpus, rel)
+            missing = _deletion_missing(corpus, rel, {str(e.get("path", "")) for e in plan.entries("delete")})
             if entry.get("approved") is not True or not str(entry.get("proof", "")).strip():
                 error("plan-delete", f"delete {rel}: needs approved = true and a proof (gate G5)")
             elif missing:
@@ -6524,7 +6564,7 @@ def _frozen_test(plan: Plan) -> Callable[[str], bool]:
     return lambda rel: rel in frozen or (bool(directories) and rel.startswith(directories))
 
 
-def _deletion_missing(corpus: Corpus, rel: str) -> list[Block]:
+def _deletion_missing(corpus: Corpus, rel: str, deleted: frozenset[str] | set[str] = frozenset()) -> list[Block]:
     """The blocks of a doc that no other doc holds (as many times): empty when deleting it loses nothing."""
     doc = corpus.docs.get(rel)
     if doc is None or not "\n".join(doc.lines).strip():
@@ -6532,7 +6572,8 @@ def _deletion_missing(corpus: Corpus, rel: str) -> list[Block]:
     if not doc.blocks:
         # text the block parser keeps nothing of (front matter, an HTML comment) cannot be proven elsewhere
         return [Block("text", " ".join(doc.lines), 1, [])]
-    others = Counter(_block_hash(b) for other, d in corpus.docs.items() if other != rel for b in d.blocks)
+    # only copies the plan keeps count: two docs it deletes cannot prove each other
+    others = Counter(_block_hash(b) for other, d in corpus.docs.items() if other != rel and other not in deleted for b in d.blocks)
     missing = []
     for block in doc.blocks:
         digest = _block_hash(block)
@@ -6679,13 +6720,18 @@ def _check_directory_mentions(
     repo, site, plan = context.repo, context.site, context.plan
     if site.docs_dir == ".":
         return
-    gone = set(moved) | deleted
-    arrivals = after - set(context.corpus.docs)
-    emptied = []
-    for directory in sorted(d for d in repo.all_dirs if d.startswith(site.docs_dir + "/")):
-        inside = [f for f in repo.files if f.startswith(directory + "/")]
-        if inside and all(f in gone for f in inside) and not any(a.startswith(directory + "/") for a in arrivals):
-            emptied.append(directory)
+    gone = (set(moved) | deleted) - after  # a path the plan writes again (a stub at the old path) stays
+    if not gone:
+        return
+    # only the directories that lose a file can end up empty; one pass counts what stays in them
+    candidates = {d for rel in gone for d in _parents(rel) if d.startswith(site.docs_dir + "/")}
+    staying: Counter[str] = Counter()
+    for rel in [*repo.files, *after]:
+        if rel not in gone:
+            for d in _parents(rel):
+                if d in candidates:
+                    staying[d] += 1
+    emptied = sorted(d for d in candidates if not staying[d])
     if not emptied:
         return
     pattern = re.compile(
@@ -6907,8 +6953,8 @@ def _promote(lines: list[str], by: int) -> list[str]:
     fence: tuple[str, int] | None = None
     for line in lines:
         fence, in_code = _fence_step(fence, line)
-        heading = None if in_code else re.match(r"^(#{1,6})([ \t].*|)$", line)
-        out.append("#" * max(1, len(heading.group(1)) - by) + heading.group(2) if heading else line)
+        heading = None if in_code else re.match(r"^( {0,3})(#{1,6})([ \t].*|)$", line)
+        out.append(heading.group(1) + "#" * max(1, len(heading.group(2)) - by) + heading.group(3) if heading else line)
     return out
 
 
@@ -7090,27 +7136,58 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
             landing = str(entry.get("redirect_to") or target)
             if site.config and site.published(source) and site.published(landing):
                 redirects.append((site.docs_rel(source), site.docs_rel(landing)))
+    for entry in plan.entries("anchor"):
+        anchor_map[(str(entry["file"]), str(entry["from"]).lower())] = (path_map.get(str(entry["file"]), str(entry["file"])), str(entry["to"]))
+    # line edits first: their line numbers are the original file's, which a move, an archive's
+    # status line or a split would shift or take away
+    held: list[str] = []
+    line_edited = {str(e["file"]) for e in plan.entries("reference")} | {
+        r for r in repo.files if r.endswith(MARKDOWN_EXTENSIONS) and _link_rewritable(context, r)
+    }
+    split_targets = _split_anchor_targets(context, lambda r: tree.text(r) if tree.read(r) is not None else None)
+    for rel in sorted(line_edited):
+        before = tree.text(rel)
+        after = _planned_lines(context, rel, before, path_map, held, split_targets)
+        if after != before:
+            tree.write(rel, after.encode())
+    if held:
+        context.report.data["held_labels"] = held
+    # splits, on each source as the line edits above left it: a [[reference]] edit may add a line
+    # or rename a heading, so bounds and anchors come from that text; inbound links name the
+    # original headings, so those stay the keys
     splits = []
     split_status: dict[str, str] = {}
     gathered: dict[str, list[tuple[int, list[str], int, set[str]]]] = defaultdict(list)
+    split_docs: dict[str, MarkdownDoc] = {}
+    for source in sorted({str(e["from"]) for e in plan.entries("split")}):
+        edited = _parse_like_corpus(context, source, tree.text(source))
+        if len(edited.headings) != len(corpus.docs[source].headings):
+            context.error("plan-entry", f"split {source}: a [[reference]] edit adds or removes a heading of the page it splits", source)
+            continue
+        split_docs[source] = edited
     for entry in plan.entries("split"):
         source, heading, target = str(entry["from"]), str(entry["heading"]), str(entry["to"])
-        doc = corpus.docs[source]
+        if source not in split_docs:
+            continue
+        doc, original = split_docs[source], corpus.docs[source]
+        if sum(h.text == heading for h in doc.headings) != 1:
+            context.error("plan-entry", f"split {source}: after the [[reference]] edits, heading {heading!r} no longer occurs exactly once", source)
+            continue
         first, end, level = _section_bounds(doc, heading)
-        section_headings = [h for h in doc.headings if first < h.line <= end]
-        splits.append((source, heading, target, first, end, level, {h.gh_slug.lower() for h in section_headings}))
+        inside = [i for i, h in enumerate(doc.headings) if first < h.line <= end]
+        splits.append((source, heading, target, first, end, level, {original.headings[i].gh_slug.lower() for i in inside}))
         gathered[target].append((first, doc.lines[first:end], level, set()))
         if "status" in entry:
             split_status[target] = str(entry["status"])
     for source in {s[0] for s in splits}:
         # the headings that stay behind: one that shared a name with a moved one may render a new anchor
-        doc = corpus.docs[source]
+        doc, original = split_docs[source], corpus.docs[source]
         lines = list(doc.lines)
         moved_lines: set[int] = set()
         for s in sorted((s for s in splits if s[0] == source), key=lambda s: -s[3]):
             lines = [*lines[: s[3]], *_split_title(lines, s[3]), *lines[s[4] :]]
             moved_lines.update(range(s[3] + 2, s[4] + 1))
-        stayed = [h for h in doc.headings if h.line not in moved_lines]
+        stayed = [original.headings[i] for i, h in enumerate(doc.headings) if h.line not in moved_lines]
         remaining = _parse_like_corpus(context, source, "\n".join(lines)).headings
         # Its new anchor would be an old one that now leads to the moved heading (a redirect source,
         # and the target of old links), so old URLs of either heading would land on the wrong one.
@@ -7130,34 +7207,21 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
             context.error("plan-entry", f"split {source}: cannot tell which anchors the headings left behind keep", source)
     for target, parts in gathered.items():
         source = next(s[0] for s in splits if s[2] == target)
-        doc = corpus.docs[source]
+        doc, original = split_docs[source], corpus.docs[source]
         # the anchors the new page renders: a heading that was the second "Repeat" of its source
         # may be the first of its page, so they come from the page as apply writes it
-        moved_headings = [h for s in sorted((s for s in splits if s[2] == target), key=lambda s: s[3]) for h in doc.headings if s[3] < h.line <= s[4]]
+        ordered = sorted((s for s in splits if s[2] == target), key=lambda s: s[3])
+        moved = [i for s in ordered for i, h in enumerate(doc.headings) if s[3] < h.line <= s[4]]
         page = _parse_like_corpus(context, target, "\n".join(_split_body(parts, doc, doc.lines)) + "\n")
         rendered = page.headings[1:] if len(parts) > 1 else page.headings
-        if len(rendered) != len(moved_headings):
-            rendered = moved_headings  # a heading _promote cannot see (setext): keep the source's anchors
-        for old, new in zip(moved_headings, rendered, strict=True):
+        if len(rendered) != len(moved):
+            context.error("plan-entry", f"split {source}: cannot tell which anchors {target} renders", source)
+            continue
+        for index, new in zip(moved, rendered, strict=True):
+            old = original.headings[index]
             anchor_map[(source, old.gh_slug.lower())] = (target, new.gh_slug)
-            if site.config and site.published(source) and site.kind == "zensical":
+            if site.config and site.published(source) and site.published(target) and site.kind == "zensical":
                 redirects.append((f"{site.docs_rel(source)}#{old.site_slug}", f"{site.docs_rel(target)}#{new.site_slug}"))
-    for entry in plan.entries("anchor"):
-        anchor_map[(str(entry["file"]), str(entry["from"]).lower())] = (path_map.get(str(entry["file"]), str(entry["file"])), str(entry["to"]))
-    # line edits first: their line numbers are the original file's, which a move, an archive's
-    # status line or a split would shift or take away
-    held: list[str] = []
-    line_edited = {str(e["file"]) for e in plan.entries("reference")} | {
-        r for r in repo.files if r.endswith(MARKDOWN_EXTENSIONS) and _link_rewritable(context, r)
-    }
-    split_targets = _split_anchor_targets(context, lambda r: tree.text(r) if tree.read(r) is not None else None)
-    for rel in sorted(line_edited):
-        before = tree.text(rel)
-        after = _planned_lines(context, rel, before, path_map, held, split_targets)
-        if after != before:
-            tree.write(rel, after.encode())
-    if held:
-        context.report.data["held_labels"] = held
     # structural edits, with every Markdown file's links re-pointed
     markdown = sorted(r for r in repo.files if r.endswith(MARKDOWN_EXTENSIONS))
     split_sources: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
@@ -7174,11 +7238,15 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
         pieces: dict[str, list[tuple[int, list[str], int, set[str]]]] = defaultdict(list)
         for _source, heading, target, first, end, level, inner in sorted(split_sources.get(rel, []), key=lambda s: -s[3]):
             pieces[target].append((first, lines[first:end], level, inner))
-            pointer = [*_split_title(lines, first), "", f"Moved to [{heading}]({_relative(str(PurePosixPath(rel).parent), target)})."]
+            if site.config and site.published(rel) and not site.published(target):
+                # a published page must not link off the site: name the unpublished file instead
+                pointer = [*_split_title(lines, first), "", f"Moved to `{target}`, outside the published site."]
+            else:
+                pointer = [*_split_title(lines, first), "", f"Moved to [{heading}]({_relative(str(PurePosixPath(rel).parent), target)})."]
             lines = [*lines[:first], *pointer, *lines[end:]]
         for target, parts in pieces.items():
             inner = {slug for part in parts for slug in part[3]}
-            moved_text = "\n".join(_split_body(parts, corpus.docs[rel], text.split("\n"))) + "\n"
+            moved_text = "\n".join(_split_body(parts, split_docs[rel], text.split("\n"))) + "\n"
             moved_text = _rewrite_links(
                 moved_text, str(PurePosixPath(rel).parent), str(PurePosixPath(target).parent), rel, target, path_map, anchor_map, inner
             )
@@ -7270,11 +7338,16 @@ def _wrap_warnings(
             if rel in references and op["old"] is not None:
                 before = op["old"].decode("utf-8", "replace").split("\n")
                 after = op["data"].decode("utf-8", "replace").split("\n")
-                if len(before) == len(after):
-                    for index, (raw_old, raw_new) in enumerate(zip(before, after, strict=True)):
-                        old, new = raw_old.rstrip("\r"), raw_new.rstrip("\r")
-                        if new != old and len(new) > width >= len(old):
-                            out.append({"path": rel, "line": index + 1, "length": len(new), "limit": width})
+                before = [line.rstrip("\r") for line in before]
+                after = [line.rstrip("\r") for line in after]
+                # aligned, so an edit that inserts a line still has its long lines checked
+                for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+                    if tag not in ("replace", "insert"):
+                        continue
+                    for j in range(j1, j2):
+                        old = before[i1 + j - j1] if i1 + j - j1 < i2 else ""
+                        if len(after[j]) > width >= len(old):
+                            out.append({"path": rel, "line": j + 1, "length": len(after[j]), "limit": width})
             continue
         if limit is None:
             continue
@@ -8178,12 +8251,23 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
             f"blocks = [{_toml_string(block['hash'])}]",
             'to = ""',
         ]
+    # a block out of place is covered only by a rewritten entry that sends it where it now is
+    placed = Counter(
+        (h, str(entry.get("to", "")), str(entry.get("heading") or ""))
+        for entry in existing
+        if entry["kind"] == "rewritten"
+        for h in entry.get("blocks", [])
+    )
     for position, found in dict(context.misplaced).items():
         block = baseline[position]
-        if taken[block["hash"]] > 0:
-            taken[block["hash"]] -= 1
-            continue
         now_file, now_block, _ = context.current[found]
+        cover = next(
+            (k for k in placed if placed[k] > 0 and k[0] == block["hash"] and k[1] == now_file and (not k[2] or k[2] in now_block.heading_path)),
+            None,
+        )
+        if cover is not None:
+            placed[cover] -= 1
+            continue
         entries += 1
         out += [
             "",
@@ -8307,6 +8391,9 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             reviewed.update((digest, str(entry.get("to", "")), str(entry.get("heading") or "")) for digest in entry.get("blocks", []))
             for digest in entry.get("blocks", []):
                 relocated[digest] = str(entry.get("to", ""))
+    receipts_left = _ReceiptMatcher(
+        Counter({("dropped", h): n for h, n in dropped_left.items()}) + Counter({("rewritten", *k): n for k, n in reviewed.items()})
+    )
     titles = _title_lookups(context)
     expected = _expected_digests(context, baseline)
     used: set[int] = set()
@@ -8327,17 +8414,12 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         if free:
             used.add(free[0])
             matched.append(free[0])
-        elif excused[block["hash"]] > 0:
-            # mappings and their receipts name baseline hashes, never the post-edit digest
-            excused[block["hash"]] -= 1
-            # the same receipt cannot also excuse a row out of order: spend a dropped mapping's
-            # first, then one of the rewritten mappings that name this block
-            if dropped_left[block["hash"]] > 0:
-                dropped_left[block["hash"]] -= 1
-            else:
-                spend = next((k for k in sorted(reviewed) if k[0] == block["hash"] and reviewed[k] > 0), None)
-                if spend is not None:
-                    reviewed[spend] -= 1
+        elif receipts_left.add(
+            [(("missing", position), [("dropped", block["hash"]), *(("rewritten", *k) for k in reviewed if k[0] == block["hash"])])]
+        ):
+            # mappings and their receipts name baseline hashes, never the post-edit digest; each
+            # receipt excuses one occurrence, missing or out of order, and the matcher may move an
+            # earlier claim to another receipt that fits it
             matched.append(None)
         else:
             matched.append(None)
@@ -8404,20 +8486,13 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         except _SearchLimitError as error:
             gave_up.append(f"{file} {' > '.join(path) or '(top)'}: {error}")
             continue
-        if chain is not None:
-            budget = reviewed.copy()
-            spent = True
-            for index, keys in enumerate(options):
-                if index in chain:
-                    continue
-                key = next((k for k in keys if budget[k] > 0), None)
-                if key is None:
-                    spent = False
-                    break
-                budget[key] -= 1
-            if spent:
-                reviewed = budget
-                continue
+        omitted = [
+            (("order", position), [("rewritten", *k) for k in options[index]])
+            for index, (_, position) in enumerate(members)
+            if chain is not None and index not in chain
+        ]
+        if chain is not None and receipts_left.add(omitted):
+            continue
         kept = _increasing_run(indexes)
         context.misplaced += [(position, found) for index, (found, position) in enumerate(members) if index not in kept]
         report.add(
@@ -8567,6 +8642,48 @@ def _title_lookups(context: PlanContext) -> tuple[Callable[[str], str | None], C
         return cache[rel]
 
     return old, lambda rel: title(context.corpus.docs.get(rel))
+
+
+class _ReceiptMatcher:
+    """Receipts matched to the occurrences they excuse, each receipt once: a bipartite matching with
+    capacities, so a later occurrence can move an earlier one to another receipt that fits it."""
+
+    def __init__(self, capacity: Counter[tuple[Any, ...]]) -> None:
+        self.capacity = capacity
+        self.options: dict[tuple[Any, ...], list[tuple[Any, ...]]] = {}
+        self.at: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        self.holders: dict[tuple[Any, ...], list[tuple[Any, ...]]] = defaultdict(list)
+
+    def _assign(self, row: tuple[Any, ...], key: tuple[Any, ...]) -> None:
+        if row in self.at:
+            self.holders[self.at[row]].remove(row)
+        self.at[row] = key
+        self.holders[key].append(row)
+
+    def _augment(self, row: tuple[Any, ...], seen: set[tuple[Any, ...]]) -> bool:
+        for key in self.options[row]:
+            if key in seen:
+                continue
+            seen.add(key)
+            if len(self.holders[key]) < self.capacity[key]:
+                self._assign(row, key)
+                return True
+            for other in list(self.holders[key]):
+                if self._augment(other, seen):
+                    self._assign(row, key)
+                    return True
+        return False
+
+    def add(self, rows: list[tuple[tuple[Any, ...], list[tuple[Any, ...]]]]) -> bool:
+        """Match every row, or none of them (the matching stays as it was)."""
+        saved = (dict(self.options), dict(self.at), {k: list(v) for k, v in self.holders.items()})
+        for row, options in rows:
+            self.options[row] = options
+            if not self._augment(row, set()):
+                self.options, self.at = saved[0], saved[1]
+                self.holders = defaultdict(list, saved[2])
+                return False
+        return True
 
 
 class _SearchLimitError(Exception):

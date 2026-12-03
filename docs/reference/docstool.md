@@ -50,8 +50,10 @@ read-only git commands. It writes only:
 
 - the report file named by `--out`, and the block baseline named by `inventory --blocks`;
 - the URL baseline named by `check --save-baseline`;
-- the `[approval]` table of the plan (`plan approve`) and `review-receipts.json`
-  (`plan approve --mappings`; `review-receipts-2.json` for `plan-2.toml`);
+- the `[approval]` table of the plan (`plan approve`) and its review receipts
+  (`plan approve --mappings`): `review-receipts.json` for `plan.toml`, `review-receipts-2.json`
+  for `plan-2.toml`, `review-receipts-archive.json` for `archive.toml`, or the legacy
+  `review-receipts.json` while a plan with another name has no other plan beside it;
 - the files a plan declares, with its journal, staging directory and log under
   `docs/internal/restructure/` (`plan apply --write`, `plan resume`, `plan rollback`);
 - the plan's `[meta]` table, its block baseline and, when `[meta]` names one, its inventory file

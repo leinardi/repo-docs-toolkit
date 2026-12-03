@@ -509,13 +509,39 @@ def test_derived_env_vars_of_a_prefix_loader_are_read(tmp_path: Path) -> None:
     assert env_leads(repo) == {"APP_SERVER__NOPE": "P3"}
 
 
+GO_LOADER = (
+    'package config\n\nimport "strings"\n\nconst envPrefix = "APP_"\n\n'
+    "func key(name string) string {\n"
+    "\trest := strings.TrimPrefix(name, envPrefix)\n"
+    '\treturn strings.ToLower(strings.ReplaceAll(rest, "__", "."))\n'
+    "}\n"
+)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"config/load.go": GO_LOADER, "config/keys.go": 'package config\n\nvar keys = []string{"server.listen", "log.level", "log.format"}\n'},
+        # another loader declares the same prefix first; the one that maps the keys still counts
+        {
+            "src/admin/load.rs": 'pub const ENV_PREFIX: &str = "APP_";\n',
+            "src/config/load.rs": LOADER,
+            "src/config/fields.rs": 'pub const FIELDS: &[&str] = &["server.listen", "log.level", "log.format"];\n',
+        },
+    ],
+)
+def test_more_loaders_that_map_derived_env_vars(tmp_path: Path, files: dict[str, str]) -> None:
+    repo = repo_with(tmp_path, {**files, "docs/config.md": ENV_DOC})
+    assert env_leads(repo) == {"APP_SERVER__NOPE": "P3"}
+
+
 @pytest.mark.parametrize(
     "files",
     [
         # a printed string is not a config key
-        {"src/config/load.rs": LOADER + 'fn main() { println!("server.listen"); println!("log.level"); }\n'},
+        {"src/config/load.rs": LOADER + 'fn main() { println!("server.listen"); println!("log.level"); println!("log.format"); }\n'},
         # a key in another module is not the loader's
-        {"src/config/load.rs": LOADER, "src/other/fields.rs": 'const F: &[&str] = &["server.listen", "log.level"];\n'},
+        {"src/config/load.rs": LOADER, "src/other/fields.rs": 'const F: &[&str] = &["server.listen", "log.level", "log.format"];\n'},
         # a prefix check, a separator never used and a key outside any key table prove no conversion
         {
             "src/config/load.rs": 'pub const ENV_PREFIX: &str = "APP_";\nconst SEP: &str = "__";\n'
@@ -538,6 +564,11 @@ def test_derived_env_vars_of_a_prefix_loader_are_read(tmp_path: Path) -> None:
             "pub fn pair(name: &str, value: &str) -> Option<(String, String)> {\n"
             '    name.strip_prefix(ENV_PREFIX).map(|key| (key.replace(NESTING, "."), value.to_lowercase()))\n'
             "}\n",
+            "src/config/fields.rs": 'const F: &[&str] = &["server.listen", "log.level", "log.format"];\n',
+        },
+        # a call docstool cannot account for (a trim) may change the key
+        {
+            "src/config/load.rs": LOADER.replace("rest.to_lowercase()", 'rest.trim_end_matches("LISTEN").to_lowercase()'),
             "src/config/fields.rs": 'const F: &[&str] = &["server.listen", "log.level", "log.format"];\n',
         },
         # a prefix constant the code never strips proves no mapping
@@ -564,6 +595,8 @@ def test_a_subtree_cites_paths_from_its_own_root(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, files)
     _, report = docstool_json(repo, "inventory")
     assert [f for f in report["findings"] if f["check"] == "coupling-missing"] == []
+    cited = [c for c in report["data"]["couplings"] if c["source"] == "docs/ds/components/Tile/Tile.d.ts" and c["ref"] == "path"]
+    assert [(c["target"], c["status"]) for c in cited] == [("docs/ds/docs/components/tiles.md", "ok")]
 
 
 def test_restructure_records_stay_records_without_their_baseline(tmp_path: Path) -> None:
@@ -606,3 +639,177 @@ def test_a_toml_file_that_is_not_a_plan_hides_nothing(tmp_path: Path) -> None:
 def test_the_version_is_the_plugin_version() -> None:
     plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert load_module("docstool_version", DOCSTOOL).__version__ == plugin["version"]
+
+
+# --- review of PR 20 ------------------------------------------------------------------------------
+
+
+def test_a_root_plan_does_not_hide_generic_names() -> None:
+    module = load_module("docstool_root_artifacts", DOCSTOOL)
+    repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
+    (repo / "plan.toml").write_text(PLAN_META, encoding="utf-8")
+    (repo / "report.md").write_text("# Report\n", encoding="utf-8")
+    (repo / ART).mkdir(parents=True, exist_ok=True)
+    (repo / ART / "plan.toml").write_text(PLAN_META, encoding="utf-8")
+    (repo / ART / "report.md").write_text("# Report\n", encoding="utf-8")
+    artifacts = module.plan_artifacts(module.Repo(repo))
+    assert "report.md" not in artifacts
+    assert f"{ART}/report.md" in artifacts
+
+
+def test_a_declared_inventory_that_is_not_one_is_scanned() -> None:
+    module = load_module("docstool_meta_artifacts", DOCSTOOL)
+    repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
+    (repo / "plan.toml").write_text(PLAN_META + 'inventory = "gen.py"\n', encoding="utf-8")
+    (repo / "gen.py").write_text("# docs/old.md\n", encoding="utf-8")
+    assert "gen.py" not in module.plan_artifacts(module.Repo(repo))
+
+
+@pytest.mark.parametrize(("other", "message"), [("2.toml", "would share"), ("archive.toml", "may belong to")])
+def test_plans_that_could_share_files_are_refused(tmp_path: Path, other: str, message: str) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
+    if other == "2.toml":
+        (repo / ART / "plan-2.toml").write_text(plan, encoding="utf-8")
+        target = f"{ART}/plan-2.toml"
+    else:
+        target = f"{ART}/plan.toml"
+    (repo / ART / other).write_text(plan, encoding="utf-8")
+    (repo / ART / "mappings.toml").write_text("", encoding="utf-8")
+    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8") if other == "2.toml" else None
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", target, "--root", str(repo))
+    assert result.returncode == 2, result.stdout
+    assert message in result.stderr
+
+
+def test_a_directory_named_like_a_plan_is_not_a_plan(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n", f"{ART}/cache.toml/x": "x\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
+    (repo / ART / "mappings.toml").write_text("", encoding="utf-8")
+    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    assert code == 0, report["findings"]
+
+
+def test_a_published_page_does_not_link_to_its_unpublished_split(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/big.md": BIG})
+    write_plan(repo, {"split": [{"from": "docs/big.md", "heading": "Alpha", "to": "docs/internal/alpha.md"}], **KEEP}, ["docs/big.md"])
+    approve(repo)
+    assert docstool_json(repo, "plan", "apply", "--write")[0] == 0
+    assert "Moved to `docs/internal/alpha.md`, outside the published site." in (repo / "docs" / "big.md").read_text(encoding="utf-8")
+    assert "big.md#alpha" not in (repo / "zensical.toml").read_text(encoding="utf-8")
+    _, report = docstool_json(repo, "check")
+    assert "links-unpublished" not in checks(report)
+
+
+def test_deletions_cannot_prove_each_other(tmp_path: Path) -> None:
+    files = {"docs/a.md": "# A\n\nX.\n\nY.\n", "docs/b.md": "# A\n\nX.\n", "docs/c.md": "# A\n\nY.\n"}
+    repo = repo_with(tmp_path, files)
+    deletes = [{"path": p, "approved": True, "proof": "duplicates"} for p in files]
+    write_plan(repo, {"delete": deletes, "keep": [{"paths": ["docs/"]}]}, list(files))
+    code, report = docstool_json(repo, "plan", "validate")
+    assert code == 1
+    assert "plan-delete" in checks(report)
+
+
+def test_a_split_follows_reference_edits_of_its_source(tmp_path: Path) -> None:
+    big = "# Big\n\nIntro.\n\n## Alpha\n\n### Setup\n\nA text.\n\n## Beta\n\nB text.\n"
+    repo = repo_with(tmp_path, {"docs/big.md": big, "docs/index.md": "# Home\n\n[s](big.md#setup)\n"})
+    reference = [
+        {"file": "docs/big.md", "line": 3, "old": "Intro.", "new": "Intro.\n\nMore intro."},
+        {"file": "docs/big.md", "line": 7, "old": "Setup", "new": "Installation"},
+    ]
+    write_plan(repo, {"split": [{"from": "docs/big.md", "heading": "Alpha", "to": "docs/alpha.md"}], "reference": reference, **KEEP}, ["docs/big.md"])
+    approve(repo)
+    code, report = docstool_json(repo, "plan", "apply", "--write")
+    assert code == 0, report["findings"]
+    assert (repo / "docs" / "alpha.md").read_text(encoding="utf-8") == "# Alpha\n\n## Installation\n\nA text.\n"
+    rest = (repo / "docs" / "big.md").read_text(encoding="utf-8")
+    assert "More intro." in rest
+    assert "A text." not in rest
+    assert "[s](alpha.md#installation)" in (repo / "docs" / "index.md").read_text(encoding="utf-8")
+
+
+def test_indented_headings_are_promoted_with_their_section(tmp_path: Path) -> None:
+    big = "# Big\n\n## One\n\n### Setup\n\n  #### Options\n\nx\n\n## Two\n\n### Run\n\ny\n"
+    repo = repo_with(tmp_path, {"docs/big.md": big})
+    splits = [{"from": "docs/big.md", "heading": h, "to": "docs/history.md"} for h in ("Setup", "Run")]
+    write_plan(repo, {"split": splits, **KEEP}, ["docs/big.md"])
+    approve(repo)
+    assert docstool_json(repo, "plan", "apply", "--write")[0] == 0
+    assert "\n  ### Options\n" in (repo / "docs" / "history.md").read_text(encoding="utf-8")
+
+
+def test_a_stub_keeps_its_directory(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/qa/r.md": "# R\n", "src/main.rs": "// rounds in docs/qa/\nfn main() {}\n"})
+    plan: dict[str, list[dict[str, Any]]] = {
+        "move": [{"from": "docs/qa/r.md", "to": "docs/rounds/r.md"}],
+        "stub": [{"path": "docs/qa/r.md", "target": "docs/rounds/r.md"}],
+        **KEEP,
+    }
+    write_plan(repo, plan, ["docs/qa/r.md"])
+    code, report = docstool_json(repo, "plan", "validate")
+    assert code == 0, report["findings"]
+
+
+def test_an_explicit_relative_path_is_never_a_media_type(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/image/other.svg": "<svg/>\n", "docs/notes.md": "# Notes\n\nSee `./image/logo.png` and `image/png`.\n"})
+    _, report = docstool_json(repo, "drift", "--paths")
+    missing = {f["message"].split(":")[0] for f in report["findings"] if f["check"] == "path-missing" and f["file"] == "docs/notes.md"}
+    assert missing == {"./image/logo.png"}
+
+
+def test_wrap_warnings_survive_inserted_lines(tmp_path: Path) -> None:
+    line = "// " + "x" * 80 + " docs/old.md"
+    repo = repo_with(tmp_path, {"docs/old.md": "# Old\n", "src/main.rs": line + "\nfn main() {}\n"})
+    target = "docs/some/much/deeper/place/new.md"
+    reference = [{"file": "src/main.rs", "line": 1, "old": "docs/old.md", "new": target + "\n// and a second line"}]
+    write_plan(repo, {"move": [{"from": "docs/old.md", "to": target}], "reference": reference, **KEEP}, ["docs/old.md", "src/main.rs"])
+    code, report = docstool_json(repo, "plan", "apply")
+    assert code == 0, report["findings"]
+    assert [w["line"] for w in report["data"]["wrap_warnings"] if w["path"] == "src/main.rs"] == [1]
+
+
+def test_a_dropped_mapping_does_not_hide_a_reorder_from_the_skeleton(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/list.md": "# List\n\n- a\n- b\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    blocks = json.loads((repo / ART / "blocks.json").read_text(encoding="utf-8"))["blocks"]
+    a = next(x["hash"] for x in blocks if x["text"] == "a")
+    (repo / "docs" / "list.md").write_text("# List\n\n- b\n- a\n", encoding="utf-8")
+    (repo / ART / "mappings.toml").write_text(f'[[dropped]]\nid = "m1"\nblocks = ["{a}"]\nproof = "x"\n', encoding="utf-8")
+    assert docstool_json(repo, "plan", "approve", "--mappings", "--by", "Owner")[0] == 0
+    skeleton = tomllib.loads(run_script(DOCSTOOL, "plan", "mappings", "--root", str(repo)).stdout)
+    assert [e["to"] for e in skeleton.get("rewritten", [])] == ["docs/list.md"]
+
+
+def approved(repo: Path, entries: list[tuple[str, str, str | None]]) -> None:
+    """Write and approve rewritten mappings: (block text, to, heading)."""
+    blocks = json.loads((repo / ART / "blocks.json").read_text(encoding="utf-8"))["blocks"]
+    text = ""
+    for number, (block, to, heading) in enumerate(entries, 1):
+        digest = next(x["hash"] for x in blocks if x["text"] == block)
+        text += f'[[rewritten]]\nid = "m{number}"\nblocks = ["{digest}"]\nto = "{to}"\n' + (f'heading = "{heading}"\n' if heading else "") + "\n"
+    (repo / ART / "mappings.toml").write_text(text, encoding="utf-8")
+    assert docstool_json(repo, "plan", "approve", "--mappings", "--by", "Owner")[0] == 0
+
+
+def test_receipts_are_matched_not_taken_first_come(tmp_path: Path) -> None:
+    # a page-wide receipt and one scoped to B: B's row takes the scoped one so C's can take the other
+    repo = repo_with(tmp_path, {"docs/p.md": "# P\n\n## B\n\n- x\n- y\n\n## C\n\n- x\n- z\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / "docs" / "p.md").write_text("# P\n\n## B\n\n- y\n- x\n\n## C\n\n- z\n- x\n", encoding="utf-8")
+    approved(repo, [("x", "docs/p.md", None), ("x", "docs/p.md", "B")])
+    code, report = docstool_json(repo, "plan", "verify")
+    assert code == 0, report["findings"]
+
+
+def test_a_missing_row_leaves_the_receipt_a_reorder_needs(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/b.md": "# B\n\n- same\n- other\n", "docs/z.md": "# Z\n\n- same\n- keep\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / "docs" / "b.md").write_text("# B\n\n- other\n- same\n", encoding="utf-8")
+    (repo / "docs" / "z.md").write_text("# Z\n\n- keep\n", encoding="utf-8")
+    (repo / "docs" / "c.md").write_text("# C\n\n- the same, reworded\n", encoding="utf-8")
+    approved(repo, [("same", "docs/b.md", None), ("same", "docs/c.md", None)])
+    code, report = docstool_json(repo, "plan", "verify")
+    assert code == 0, report["findings"]
