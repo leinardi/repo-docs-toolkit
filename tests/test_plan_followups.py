@@ -1516,7 +1516,7 @@ def test_rollback_restores_files_when_the_log_path_became_a_symlink(tmp_path: Pa
     (repo / "logs").symlink_to(outside)
     resume = run_script(DOCSTOOL, "plan", "resume", "--root", str(repo))
     assert resume.returncode == 2
-    assert "run plan rollback" in resume.stderr
+    assert "or plan rollback, which does not need it" in resume.stderr
     code, report = docstool_json(repo, "plan", "rollback")
     assert code == 0, report
     assert page.read_bytes() == before
@@ -1528,3 +1528,66 @@ def test_the_temporary_log_name_does_not_grow_with_the_declared_name(tmp_path: P
     module = load_module("docstool_temp_name", DOCSTOOL)
     name = module._temporary_name(tmp_path / ("x" * 240 + ".json")).name
     assert len(name) == len(".0a1b2c3d4e5f.docstool-tmp")
+
+
+# --- review of the journal follow-ups -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("content", [b'{"plan": "docs/internal/restruc', b"\xff\xfe{}"])
+def test_an_unreadable_journal_leaves_reservations_unknown(tmp_path: Path, content: bytes) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / "team").mkdir()
+    (repo / "team" / ".apply-journal.json").write_bytes(content)
+    assert "team/.apply-journal.json is not a readable apply journal: the apply log it reserves is unknown" in plan_findings(repo, f"{ART}/plan.toml")
+
+
+def test_a_journal_no_plan_could_have_written_reserves_nothing(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / "team").mkdir()
+    # a journal naming a plan that does not exist
+    (repo / "team" / ".apply-journal.json").write_text(json.dumps({"plan": "team/plan.toml", "log": f"{ART}/apply-log.json"}), encoding="utf-8")
+    assert plan_findings(repo, f"{ART}/plan.toml") == []
+    # a journal reached through a symlink is never read
+    outside = tmp_path / "outside.json"
+    outside.write_text("\xff", encoding="latin-1")
+    (repo / "team" / ".apply-journal.json").unlink()
+    (repo / "team" / ".apply-journal.json").symlink_to(outside)
+    assert plan_findings(repo, f"{ART}/plan.toml") == []
+
+
+def test_recovery_accepts_the_first_schema_2_temporary_name(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    journal = json.loads(journal_of(f"{ART}/plan.toml"))
+    journal["log_tmp"] = f"{ART}/.apply-log.json.0a1b2c3d4e5f.docstool-tmp"
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    code, report = docstool_json(repo, "plan", "rollback")
+    assert code == 0, report
+    journal["log_tmp"] = f"{ART}/notes.txt"
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
+    assert result.returncode == 2
+    assert f"names a temporary log {ART}/notes.txt that docstool did not choose" in result.stderr
+
+
+def test_rollback_refuses_once_finalising_began_behind_a_symlink(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"apply_log": "logs/apply.json"})
+    journal = {
+        "plan": f"{ART}/plan.toml",
+        "log": "logs/apply.json",
+        "log_tmp": "logs/.0a1b2c3d4e5f.docstool-tmp",
+        "plan_sha256": "x",
+        "new_dirs": [],
+        "ops": [],
+        "finalising": True,
+    }
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    (tmp_path / "outside").mkdir()
+    (repo / "logs").symlink_to(tmp_path / "outside")
+    result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
+    assert result.returncode == 2
+    assert "now leads through a symlink: restore that path, then run plan rollback" in result.stderr
+    assert (repo / ART / ".apply-journal.json").exists()

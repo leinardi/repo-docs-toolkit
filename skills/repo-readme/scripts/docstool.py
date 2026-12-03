@@ -6317,11 +6317,20 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
         path = repo.root / value
         if path.exists() and not _is_plan_record(key, value, repo.text(value)[0] if path.is_file() else None):
             problems.append(f"[meta] {key} {value} is not {RECORD_ROLES[key]}: a plan never reads or overwrites another file")
-    for journal_rel, journal in _journals(repo):
+    journals, unreadable = _journals(repo)
+    problems += [f"{rel} is not a readable apply journal: the apply log it reserves is unknown" for rel in unreadable]
+    for journal_rel, journal in journals:
         owner, log = journal.get("plan"), journal.get("log")
+        if not (isinstance(owner, str) and isinstance(log, str)) or owner == plan.rel:
+            continue
+        # only a journal its plan could have written reserves anything: beside that plan, which
+        # still declares the log
+        owner_meta = _plan_meta_at(repo, owner)
+        if PurePosixPath(journal_rel).parent != PurePosixPath(owner).parent or owner_meta is None or owner_meta.get("apply_log") != log:
+            continue
         for key in PLAN_RECORDS:
             value = meta.get(key)
-            if isinstance(value, str) and isinstance(log, str) and owner != plan.rel and value.casefold() == log.casefold():
+            if isinstance(value, str) and value.casefold() == log.casefold():
                 problems.append(f"[meta] {key} {value} is the apply log of an interrupted apply of {owner} ({journal_rel})")
     for other in repo.files:
         text = repo.text(other)[0] if other != plan.rel and other.lower().endswith(".toml") else None
@@ -6346,19 +6355,44 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
     return problems
 
 
-def _journals(repo: Repo) -> list[tuple[str, dict[str, Any]]]:
-    """Every apply journal in the checkout, git-ignored ones included: the logs of interrupted applies
-    stay reserved for their plans, even plans that discovery no longer sees."""
-    cached: list[tuple[str, dict[str, Any]]] | None = getattr(repo, "_journals_cache", None)
+def _journals(repo: Repo) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
+    """Every apply journal in the checkout, git-ignored ones included, and those that cannot be read:
+    the logs of interrupted applies stay reserved for their plans, even plans discovery no longer
+    sees. A journal is never read through a symlink."""
+    cached: tuple[list[tuple[str, dict[str, Any]]], list[str]] | None = getattr(repo, "_journals_cache", None)
     if cached is not None:
         return cached
     names = {rel for rel in repo.files if PurePosixPath(rel).name == JOURNAL_NAME}
     if repo.is_git:
         listing = git(repo.root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", f":(glob)**/{JOURNAL_NAME}")
         names |= {n for n in (listing or "").split("\0") if n}
-    found = [(rel, data) for rel in sorted(names) if isinstance(data := _read_json(repo.root / rel), dict) and _inside(repo, rel)]
-    repo._journals_cache = found  # type: ignore[attr-defined]
-    return found
+    found: list[tuple[str, dict[str, Any]]] = []
+    unreadable: list[str] = []
+    for rel in sorted(names):
+        if _path_problem(repo, rel) is not None:
+            continue  # a symlink, or one that leaves the checkout: not a journal docstool wrote
+        try:
+            data = json.loads((repo.root / rel).read_bytes().decode("utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            data = None
+        if isinstance(data, dict):
+            found.append((rel, data))
+        else:
+            unreadable.append(rel)
+    repo._journals_cache = (found, unreadable)  # type: ignore[attr-defined]
+    return found, unreadable
+
+
+def _plan_meta_at(repo: Repo, rel: str) -> dict[str, Any] | None:
+    """The [meta] of the plan at rel, read directly (git may ignore it), or None."""
+    if _path_problem(repo, rel) is not None:
+        return None
+    try:
+        data = tomllib.loads((repo.root / rel).read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    meta = data.get("meta")
+    return meta if isinstance(meta, dict) else None
 
 
 def _plan_file(context: PlanContext, key: str) -> str:
@@ -7731,6 +7765,9 @@ def _finalise(root: Path, art: Path, journal: dict[str, Any]) -> None:
         "paths": {e["path"]: {"pre": e["pre"], "post": e["post"]} for e in journal["ops"]},
     }
     log_path, temporary = root / journal["log"], root / journal["log_tmp"]
+    # from here on a completion log may exist: rollback must not run without reading it
+    journal["finalising"] = True
+    _write_journal(art, journal)
     temporary.unlink(missing_ok=True)  # the journal named it: left by this transaction's own crash
     _fsync_write(temporary, _json_bytes(log), exclusive=True)
     _crash_point("log-tmp")
@@ -8301,9 +8338,13 @@ def _check_journal(context: PlanContext, journal: dict[str, Any]) -> bool:
         raise UsageError(f"{plan.rel}: [meta] schema must be {PLAN_SCHEMA}. {_schema_hint(context.repo, plan)}")
     declared = plan.meta.get("apply_log")
     temporary = PurePosixPath(log_tmp)
-    ours = temporary.parent == PurePosixPath(log).parent and re.fullmatch(r"\.[0-9a-f]{12}" + re.escape(TEMPORARY_SUFFIX), temporary.name) is not None
-    if log != declared or not ours:
+    # the fixed-length name, or the one the first schema 2 docstool chose (.<log name>.<hex>)
+    forms = (r"\.[0-9a-f]{12}", re.escape(f".{PurePosixPath(log).name}.") + r"[0-9a-f]{12}")
+    ours = temporary.parent == PurePosixPath(log).parent and any(re.fullmatch(form + re.escape(TEMPORARY_SUFFIX), temporary.name) for form in forms)
+    if log != declared:
         raise UsageError(f"{rel} writes the apply log {log}, but [meta] apply_log is {declared}: declare {log} again to finish the apply")
+    if not ours:
+        raise UsageError(f"{rel} names a temporary log {log_tmp} that docstool did not choose: refusing to touch it")
     return _path_problem(context.repo, log) is None and _path_problem(context.repo, log_tmp) is None
 
 
@@ -8322,8 +8363,13 @@ def _recover(context: PlanContext, action: str) -> None:
         context.report.data["state"] = "nothing to recover: no journal"
         return
     usable = _check_journal(context, journal)
-    if not usable and action == "resume":
-        raise UsageError(f"[meta] apply_log {journal['log']} now leads through a symlink: resume cannot write the log there; run plan rollback")
+    if not usable and (action == "resume" or journal.get("finalising")):
+        # resume must write the log; once finalising began, a completion log may exist that rollback
+        # would leave behind
+        raise UsageError(
+            f"[meta] apply_log {journal['log']} now leads through a symlink: restore that path, then run plan {action}"
+            + ("" if journal.get("finalising") else " (or plan rollback, which does not need it)")
+        )
     log = _read_json(root / journal["log"]) if usable else None
     owned = journal if usable else None  # the log paths are removed only when they are safe to touch
     entries = journal.get("ops", [])

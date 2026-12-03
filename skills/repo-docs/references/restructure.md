@@ -438,7 +438,10 @@ classified from its current bytes: at its pre-image, at its post-image, or neith
   plan's `[meta] apply_log` changed, or when an older docstool wrote it (finish that apply with
   the docstool that started it before moving the plan to schema 2). Until the journal is gone, no
   other plan may declare its apply log. When the log's path has come to lead through a symlink,
-  `plan resume` refuses and `plan rollback` restores the files without touching the log.
+  `plan resume` refuses and `plan rollback` restores the files without touching the log, unless
+  the apply had begun writing its completion log; then both wait until the path is restored. A
+  journal that cannot be read leaves every plan's records unsound, because the log it reserves is
+  unknown.
   Show the user the listed paths; do not "fix" them yourself.
 
 ## Hazards seen in real repositories
