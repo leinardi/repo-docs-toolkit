@@ -1612,3 +1612,49 @@ def test_rollback_refuses_an_unmarked_journal_behind_a_symlink(tmp_path: Path) -
     result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
     assert result.returncode == 2
     assert "restore that path, then run plan rollback" in result.stderr
+
+
+def test_a_failed_journal_listing_leaves_reservations_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    module = load_module("docstool_journal_listing", DOCSTOOL)
+    real_git = module.git
+
+    def failing_git(root: Path, *args: str) -> str | None:
+        return None if "--ignored" in args else real_git(root, *args)
+
+    monkeypatch.setattr(module, "git", failing_git)
+    checkout = module.Repo(repo)
+    plan = module.load_plan(checkout, f"{ART}/plan.toml")
+    assert (
+        "the git-ignored journals (git ls-files failed) is not a readable apply journal: the apply log it reserves is unknown"
+        in module._record_problems(checkout, plan, None)
+    )
+
+
+def test_recovery_refuses_an_operation_path_through_a_symlink(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (tmp_path / "outside").mkdir()
+    (repo / "docs" / "linked").symlink_to(tmp_path / "outside")
+    (repo / ART / ".backups").mkdir()
+    (repo / ART / ".backups" / "0").write_text("planted\n", encoding="utf-8")
+    entry = {"path": "docs/linked/page.md", "pre": "0" * 64, "post": None, "status": "done"}
+    journal = json.loads(journal_of(f"{ART}/plan.toml"))
+    journal.update(ops=[entry], finalising=False)
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
+    assert result.returncode == 2
+    assert "docs/linked is a symlink: refusing to recover through it" in result.stderr
+    assert list((tmp_path / "outside").iterdir()) == []
+
+
+def test_an_unreadable_owner_leaves_its_reservation_unknown(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / "team").mkdir()
+    (repo / "team" / "plan.toml").write_bytes(b"[meta\n\xff")
+    (repo / "team" / ".apply-journal.json").write_text(json.dumps({"plan": "team/plan.toml", "log": f"{ART}/apply-log.json"}), encoding="utf-8")
+    assert "team/plan.toml, the plan of team/.apply-journal.json, cannot be read: the apply log it reserves is unknown" in plan_findings(
+        repo, f"{ART}/plan.toml"
+    )

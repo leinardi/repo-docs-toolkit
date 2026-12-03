@@ -6325,8 +6325,14 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
             continue
         # only a journal its plan could have written reserves anything: beside that plan, which
         # still declares the log
+        if PurePosixPath(journal_rel).parent != PurePosixPath(owner).parent or not (repo.root / owner).exists():
+            continue  # no plan could have written it there: it reserves nothing
         owner_meta = _plan_meta_at(repo, owner)
-        if PurePosixPath(journal_rel).parent != PurePosixPath(owner).parent or owner_meta is None or owner_meta.get("apply_log") != log:
+        if owner_meta is None:
+            # the owner is there but cannot be read: which log it declares is unknown
+            problems.append(f"{owner}, the plan of {journal_rel}, cannot be read: the apply log it reserves is unknown")
+            continue
+        if owner_meta.get("apply_log") != log:
             continue
         for key in PLAN_RECORDS:
             value = meta.get(key)
@@ -6367,7 +6373,8 @@ def _journals(repo: Repo) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
         listing = git(repo.root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", f":(glob)**/{JOURNAL_NAME}")
         names |= {n for n in (listing or "").split("\0") if n}
     found: list[tuple[str, dict[str, Any]]] = []
-    unreadable: list[str] = []
+    # a failed listing may hide journals git ignores: their reservations are unknown too
+    unreadable: list[str] = ["the git-ignored journals (git ls-files failed)"] if repo.is_git and listing is None else []
     for rel in sorted(names):
         if _path_problem(repo, rel) is not None:
             continue  # a symlink, or one that leaves the checkout: not a journal docstool wrote
@@ -8376,6 +8383,13 @@ def _recover(context: PlanContext, action: str) -> None:
     log = _read_json(root / journal["log"]) if usable else None
     owned = journal if usable else None  # the log paths are removed only when they are safe to touch
     entries = journal.get("ops", [])
+    # every path the journal names is checked before any is read or written: a journal is data, and a
+    # parent that became a symlink must not carry a restore out of the checkout
+    for entry in entries:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        problem = _path_problem(context.repo, path) if isinstance(path, str) else "is not an operation path"
+        if problem:
+            raise UsageError(f"{context.plan.artifact(JOURNAL_NAME)}: {path!r} {problem}: refusing to recover through it; nothing was written")
     states = [_state_of(root, e) for e in entries]
     finished = isinstance(log, dict) and log.get("plan_sha256") == journal.get("plan_sha256")
     if finished and action == "resume":
