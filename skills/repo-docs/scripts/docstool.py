@@ -6317,6 +6317,12 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
         path = repo.root / value
         if path.exists() and not _is_plan_record(key, value, repo.text(value)[0] if path.is_file() else None):
             problems.append(f"[meta] {key} {value} is not {RECORD_ROLES[key]}: a plan never reads or overwrites another file")
+    for journal_rel, journal in _journals(repo):
+        owner, log = journal.get("plan"), journal.get("log")
+        for key in PLAN_RECORDS:
+            value = meta.get(key)
+            if isinstance(value, str) and isinstance(log, str) and owner != plan.rel and value.casefold() == log.casefold():
+                problems.append(f"[meta] {key} {value} is the apply log of an interrupted apply of {owner} ({journal_rel})")
     for other in repo.files:
         text = repo.text(other)[0] if other != plan.rel and other.lower().endswith(".toml") else None
         if text is None or not _is_plan_text(text):
@@ -6338,6 +6344,21 @@ def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
                 ):
                     problems.append(f"[meta] {key} {value} is also {other}'s {their_key}: each plan keeps its own mappings, receipts and apply log")
     return problems
+
+
+def _journals(repo: Repo) -> list[tuple[str, dict[str, Any]]]:
+    """Every apply journal in the checkout, git-ignored ones included: the logs of interrupted applies
+    stay reserved for their plans, even plans that discovery no longer sees."""
+    cached: list[tuple[str, dict[str, Any]]] | None = getattr(repo, "_journals_cache", None)
+    if cached is not None:
+        return cached
+    names = {rel for rel in repo.files if PurePosixPath(rel).name == JOURNAL_NAME}
+    if repo.is_git:
+        listing = git(repo.root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", f":(glob)**/{JOURNAL_NAME}")
+        names |= {n for n in (listing or "").split("\0") if n}
+    found = [(rel, data) for rel in sorted(names) if isinstance(data := _read_json(repo.root / rel), dict) and _inside(repo, rel)]
+    repo._journals_cache = found  # type: ignore[attr-defined]
+    return found
 
 
 def _plan_file(context: PlanContext, key: str) -> str:
@@ -7996,7 +8017,7 @@ def inventory_json(root: Path) -> tuple[str, list[str]]:
 def _temporary_name(path: Path) -> Path:
     """A fresh name beside path that no file has: docstool writes there and renames, so it never
     overwrites or deletes a file of the same name with a .tmp suffix."""
-    return path.with_name(f".{path.name}.{os.urandom(6).hex()}{TEMPORARY_SUFFIX}")
+    return path.with_name(f".{os.urandom(6).hex()}{TEMPORARY_SUFFIX}")  # its length never depends on path's
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -8263,22 +8284,27 @@ def _rebase(context: PlanContext, args: argparse.Namespace) -> None:
     report.data["state"] = f"rebased onto {onto} ({onto_commit[:12]}); the approval is {report.data['approval']}: approve again"
 
 
-def _check_journal(context: PlanContext, journal: dict[str, Any]) -> None:
-    """Refuse a journal that another plan, another apply log or an older docstool wrote."""
-    rel = context.plan.artifact(JOURNAL_NAME)
+def _check_journal(context: PlanContext, journal: dict[str, Any]) -> bool:
+    """Refuse a journal that another plan, another apply log or an older docstool wrote. True when the
+    apply log can be written or removed: a log path that leads through a symlink is never touched,
+    but it does not keep rollback from restoring the files from their backups."""
+    rel, plan = context.plan.artifact(JOURNAL_NAME), context.plan
     owner, log, log_tmp = journal.get("plan"), journal.get("log"), journal.get("log_tmp")
     if not (isinstance(owner, str) and isinstance(log, str) and isinstance(log_tmp, str)):
         raise UsageError(
             f"{rel} was written by a docstool from before schema 2 plans: finish the interrupted apply with that"
             " version (plan resume or plan rollback) before moving the plan to schema 2"
         )
-    if owner != context.plan.rel:
+    if owner != plan.rel:
         raise UsageError(f"{rel} is the interrupted apply of {owner}: run plan resume or plan rollback with --plan {owner}")
-    declared = PurePosixPath(_declared_log(context))
+    if plan.meta.get("schema") != PLAN_SCHEMA:
+        raise UsageError(f"{plan.rel}: [meta] schema must be {PLAN_SCHEMA}. {_schema_hint(context.repo, plan)}")
+    declared = plan.meta.get("apply_log")
     temporary = PurePosixPath(log_tmp)
-    ours = temporary.parent == declared.parent and temporary.name.startswith(f".{declared.name}.") and temporary.name.endswith(TEMPORARY_SUFFIX)
-    if log != str(declared) or not ours:
+    ours = temporary.parent == PurePosixPath(log).parent and re.fullmatch(r"\.[0-9a-f]{12}" + re.escape(TEMPORARY_SUFFIX), temporary.name) is not None
+    if log != declared or not ours:
         raise UsageError(f"{rel} writes the apply log {log}, but [meta] apply_log is {declared}: declare {log} again to finish the apply")
+    return _path_problem(context.repo, log) is None and _path_problem(context.repo, log_tmp) is None
 
 
 def _recover(context: PlanContext, action: str) -> None:
@@ -8295,8 +8321,11 @@ def _recover(context: PlanContext, action: str) -> None:
             raise UsageError("the apply completed and its backups are gone; revert it with git")
         context.report.data["state"] = "nothing to recover: no journal"
         return
-    _check_journal(context, journal)
-    log = _read_json(root / _declared_log(context))
+    usable = _check_journal(context, journal)
+    if not usable and action == "resume":
+        raise UsageError(f"[meta] apply_log {journal['log']} now leads through a symlink: resume cannot write the log there; run plan rollback")
+    log = _read_json(root / journal["log"]) if usable else None
+    owned = journal if usable else None  # the log paths are removed only when they are safe to touch
     entries = journal.get("ops", [])
     states = [_state_of(root, e) for e in entries]
     finished = isinstance(log, dict) and log.get("plan_sha256") == journal.get("plan_sha256")
@@ -8344,7 +8373,7 @@ def _recover(context: PlanContext, action: str) -> None:
             if state == "post":
                 _restore(root, art, index, entry)
         _remove_new_dirs(root, journal)
-        _cleanup(root, art, journal, keep_log=not finished)
+        _cleanup(root, art, owned, keep_log=not finished)
         (art / JOURNAL_NAME).unlink(missing_ok=True)
         context.report.data["state"] = f"rolled back: {states.count('post')} operations undone"
 

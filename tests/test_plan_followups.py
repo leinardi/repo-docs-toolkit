@@ -25,6 +25,7 @@
 #
 from __future__ import annotations
 
+import hashlib
 import json
 import tomllib
 from pathlib import Path
@@ -1275,7 +1276,7 @@ def second_plan(repo: Path) -> Path:
 def journal_of(plan: str | None) -> str:
     journal: dict[str, Any] = {"plan_sha256": "x", "new_dirs": [], "ops": []}
     if plan is not None:
-        journal.update(plan=plan, log=f"{ART}/apply-log.json", log_tmp=f"{ART}/.apply-log.json.0a1b2c.docstool-tmp")
+        journal.update(plan=plan, log=f"{ART}/apply-log.json", log_tmp=f"{ART}/.0a1b2c3d4e5f.docstool-tmp")
     return json.dumps(journal)
 
 
@@ -1459,9 +1460,71 @@ def test_rollback_clears_the_journal_when_its_log_path_is_unusable(tmp_path: Pat
     repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
     write_plan(repo, DOCS_KEPT, meta={"apply_log": f"{ART}/logs/apply.json"})
     journal = json.loads(journal_of(f"{ART}/plan.toml"))
-    journal.update(log=f"{ART}/logs/apply.json", log_tmp=f"{ART}/logs/.apply.json.0a1b2c.docstool-tmp")
+    journal.update(log=f"{ART}/logs/apply.json", log_tmp=f"{ART}/logs/.0a1b2c3d4e5f.docstool-tmp")
     (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
     (repo / ART / "logs").write_text("now a file\n", encoding="utf-8")  # the log's directory became a file
     code, report = docstool_json(repo, "plan", "rollback")
     assert code == 0, report
     assert not (repo / ART / ".apply-journal.json").exists()
+
+
+# --- fourth review of the schema 2 redesign -----------------------------------------------------
+
+
+def test_an_interrupted_apply_keeps_its_log_reserved(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    # the owner, interrupted, is no longer seen by discovery; its journal still reserves the log
+    (repo / ART / ".apply-journal.json").write_text(journal_of(f"{ART}/plan.toml"), encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text(f"{ART}/plan.toml\n{ART}/.apply-journal.json\n", encoding="utf-8")
+    other = repo / "team" / "plan.toml"
+    other.parent.mkdir()
+    other.write_text((repo / ART / "plan.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    declare(other, mappings="team/mappings.toml", receipts="team/receipts.json")
+    assert (
+        f"[meta] apply_log {ART}/apply-log.json is the apply log of an interrupted apply of {ART}/plan.toml ({ART}/.apply-journal.json)"
+        in plan_findings(repo, "team/plan.toml")
+    )
+
+
+def test_rollback_restores_files_when_the_log_path_became_a_symlink(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"apply_log": "logs/apply.json"})
+    page = repo / "docs" / "page.md"
+    before = page.read_bytes()
+    (repo / ART / ".backups").mkdir()
+    (repo / ART / ".backups" / "0").write_bytes(before)
+    page.write_text("# Page\n\nApplied.\n", encoding="utf-8")
+    entry = {
+        "path": "docs/page.md",
+        "pre": hashlib.sha256(before).hexdigest(),
+        "post": hashlib.sha256(page.read_bytes()).hexdigest(),
+        "status": "done",
+    }
+    journal = {
+        "plan": f"{ART}/plan.toml",
+        "log": "logs/apply.json",
+        "log_tmp": "logs/.0a1b2c3d4e5f.docstool-tmp",
+        "plan_sha256": "x",
+        "new_dirs": [],
+        "ops": [entry],
+    }
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "apply.json").write_text("precious\n", encoding="utf-8")
+    (repo / "logs").symlink_to(outside)
+    resume = run_script(DOCSTOOL, "plan", "resume", "--root", str(repo))
+    assert resume.returncode == 2
+    assert "run plan rollback" in resume.stderr
+    code, report = docstool_json(repo, "plan", "rollback")
+    assert code == 0, report
+    assert page.read_bytes() == before
+    assert (outside / "apply.json").read_text(encoding="utf-8") == "precious\n"
+    assert not (repo / ART / ".apply-journal.json").exists()
+
+
+def test_the_temporary_log_name_does_not_grow_with_the_declared_name(tmp_path: Path) -> None:
+    module = load_module("docstool_temp_name", DOCSTOOL)
+    name = module._temporary_name(tmp_path / ("x" * 240 + ".json")).name
+    assert len(name) == len(".0a1b2c3d4e5f.docstool-tmp")
