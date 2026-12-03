@@ -1183,3 +1183,51 @@ def test_receipts_of_another_plan_are_never_overwritten(tmp_path: Path) -> None:
     result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
     assert result.returncode == 2
     assert "rename" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("log", "reported"),
+    [
+        (json.dumps({"status": "completed", "plan_sha256": "x", "paths": {"docs/gone.md": {"pre": "a", "post": None}}}), False),
+        (json.dumps({"links": ["docs/gone.md"]}), True),
+    ],
+)
+def test_inventory_skips_only_a_real_apply_log(tmp_path: Path, log: str, reported: bool) -> None:
+    repo = repo_with(tmp_path, {"plan-2.toml": PLAN_META, "apply-log.json": log + "\n"})
+    _, report = docstool_json(repo, "inventory")
+    missing = [f for f in report["findings"] if f["check"] == "coupling-missing" and f["file"] == "apply-log.json"]
+    assert bool(missing) is reported, report["findings"]
+
+
+def test_a_symlink_inside_the_checkout_keeps_coverage_complete(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/index.md": "# Home\n"})
+    (repo / "docs" / "alias.md").symlink_to("index.md")
+    code, report = docstool_json(repo, "inventory")
+    assert code != 3
+    assert next(r for r in report["coverage"] if r["input"] == "symlinks")["state"] == "complete"
+
+
+def test_a_fixed_name_record_must_have_its_shape() -> None:
+    module = load_module("docstool_fixed_shape", DOCSTOOL)
+    repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
+    (repo / ART).mkdir(parents=True, exist_ok=True)
+    (repo / ART / "plan.toml").write_text(PLAN_META, encoding="utf-8")
+    (repo / ART / "blocks.json").write_text('{"tool": "docstool", "links": ["docs/old.md"]}', encoding="utf-8")
+    assert f"{ART}/blocks.json" not in module.plan_artifacts(module.Repo(repo))
+
+
+def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
+    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
+    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")  # a sibling that may own the shared files
+    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"receipts": [{"plan": f"{ART}/plan-2.toml"}]}), encoding="utf-8")
+    (repo / ART / "review-receipts.json").symlink_to(secret)
+    module = load_module("docstool_receipts_outside", DOCSTOOL)
+    assert module._receipt_plans(module.Repo(repo), f"{ART}/review-receipts.json") == set()
+    # had the file been read, the plan it names would have been told to rename it
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+    assert "rename" not in result.stderr

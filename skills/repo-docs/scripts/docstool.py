@@ -1938,10 +1938,17 @@ def _is_record_text(rel: str, text: str | None) -> bool:
         return False
     if not isinstance(data, dict):
         return False
-    receipts = set(data) == {"receipts"} and isinstance(data["receipts"], list)
-    log = {"status", "plan_sha256", "paths"} <= set(data)
-    urls = data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
-    return data.get("tool") == "docstool" or receipts or log or urls
+    # the shape docstool writes under that name, not merely its marker
+    name = PurePosixPath(rel).name
+    if name.startswith("review-receipts"):
+        return set(data) == {"receipts"} and isinstance(data["receipts"], list)
+    if name == "apply-log.json":
+        return {"status", "plan_sha256", "paths"} <= set(data)
+    if name == "urls.json":
+        return data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
+    if name == "blocks.json":
+        return _is_declared_record("blocks", text)
+    return False
 
 
 def _is_declared_record(key: str, text: str | None) -> bool:
@@ -6240,9 +6247,12 @@ def _plan_file(context: PlanContext, name: str) -> str:
     return rel
 
 
-def _receipt_plans(path: Path) -> set[str]:
-    """The plans a receipts file names (receipts written before receipts named their plan name none)."""
-    data = _read_json(path)
+def _receipt_plans(repo: Repo, rel: str) -> set[str]:
+    """The plans a receipts file names (receipts written before receipts named their plan name none);
+    a file that leads out of the checkout is not read."""
+    if not _inside(repo, rel):
+        return set()
+    data = _read_json(repo.root / rel)
     receipts = data.get("receipts") if isinstance(data, dict) else None
     return {str(r["plan"]) for r in receipts or [] if isinstance(r, dict) and r.get("plan")}
 
@@ -6286,7 +6296,7 @@ def _plan_file_name(context: PlanContext, name: str) -> str:
     # or one without its own mappings yet (the ambiguity check names the files when that one loads)
     orphaned = (root / own).exists() and (root / receipts).exists() and not (root / own_receipts).exists()
     owners = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == legacy or not (root / _own_name(s, MAPPINGS_NAME)).exists()]
-    if orphaned and (not owners or plan.rel in _receipt_plans(root / receipts)):
+    if orphaned and (not owners or plan.rel in _receipt_plans(repo, receipts)):
         raise UsageError(f"{own} exists but its receipts are still in {receipts}: rename {receipts} to {own_receipts} too")
     if (root / own).exists() or not (root / legacy).exists():
         return plan.own(name)
@@ -8326,7 +8336,7 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
     if [f for f in context.report.findings if f.severity == "Blocking"]:
         return
     path = context.repo.root / _plan_file(context, RECEIPTS_NAME)
-    others = _receipt_plans(path) - {context.plan.rel}
+    others = _receipt_plans(context.repo, _plan_file(context, RECEIPTS_NAME)) - {context.plan.rel}
     if others:
         # another plan's reviews sit in this file (its mappings moved without them): never overwrite them
         raise UsageError(
