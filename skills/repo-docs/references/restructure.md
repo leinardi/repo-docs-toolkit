@@ -22,7 +22,8 @@ runs in order; none is skipped for a small job, which simply gets a short plan.
 
 ## Artifacts
 
-Everything the restructure produces lives in `docs/internal/restructure/`:
+Everything the restructure produces lives in `docs/internal/restructure/`. The plan names each
+record in `[meta]` (The plan format), and docstool reads and writes those files and no others:
 
 | File | Written by | Holds |
 | --- | --- | --- |
@@ -34,21 +35,23 @@ Everything the restructure produces lives in `docs/internal/restructure/`:
 | `review-receipts.json` | `plan approve --mappings` | The owner's review of each mapping |
 | `apply-log.json` | `plan apply --write` | The completed apply |
 
-A second plan in the same directory has mappings and receipts of its own, named after it:
-`plan-2.toml` reads `mappings-2.toml` and `review-receipts-2.json` (any other name, such as
-`archive.toml`, gets `mappings-archive.toml`), because they name blocks of its own baseline. A plan with another name that already has a
-`mappings.toml` from before keeps reading it while no `plan.toml` or other plan sits beside it;
-otherwise `plan` stops and names the files to rename. So start a second plan's own mappings file
-(`mappings-2.toml`, empty at first) before its first `plan mappings`, `approve --mappings` or
-`verify`: the first plan's `mappings.toml` beside it is then never read for it. When you rename a
-mappings file, rename its receipts file with it; `plan` stops on a `review-receipts.json` left
-behind. A plan is a `.toml` file, and each receipt names the plan and the baseline it was reviewed
-for, so a receipt copied to another plan does not count.
+A second plan in the same directory declares mappings, receipts and an apply log of its own
+(`mappings-2.toml`, `review-receipts-2.json`, `apply-log-2.json`), because they name blocks of
+its own baseline; `plan` stops when two plans declare one of these files. Plans may share a
+baseline or the report. A plan is a `.toml` file, and each receipt names the plan and the baseline
+it was reviewed for, so a receipt copied to another plan does not count.
 
-Inventory and `plan` skip these files when they look for citations of moved pages, because they
-name old paths on purpose. A JSON or TOML record is skipped only when its content is one (a file
-named `urls.json` that is not a URL baseline is scanned). `report.md` has no format to recognise,
-so it is skipped only in a directory named `internal/restructure/`; keep the plan there.
+Inventory and `plan` skip the records a plan declares when they look for citations of moved pages,
+because they name old paths on purpose. A record is skipped only when its content is one (a
+declared `urls.json` that is not a URL baseline is scanned), and only when every record of that
+plan passes `plan validate`'s record checks: an incomplete or schema 1 plan hides nothing, and a
+file beside the plan that it does not declare is scanned. The report has no format to recognise,
+so it must be Markdown in the plan's own directory (a plan at the repository root has none) and not
+a published page. `plan validate` also refuses a record that holds something else, that the plan
+moves or edits, that apply's link rewrites would change, that lies under a file (one that exists or
+one apply writes), or that is one of apply's own files (the journal, `.staging/`, `.backups/`). A plan git ignores is refused, because the other plans it is
+checked against are found among the repository's files; `plan resume` and `plan rollback` accept
+it, because its journal names it.
 
 `.staging/`, `.backups/` and `.apply-journal.json` exist only while an apply runs or after it was
 interrupted. The directory is internal: it must sit under an `exclude_docs` rule so it is never
@@ -220,7 +223,9 @@ python3 -I <skill-dir>/scripts/docstool.py plan verify --root <repo> --urls docs
 python3 -I <skill-dir>/scripts/docstool.py drift --root <repo> --scope docs
 ```
 
-`--urls` without `--built` is accepted only for a source baseline with no routes. `url_baseline` is
+When the plan declares `[meta] urls`, verify uses it without `--urls`, and `--urls` must name
+that file; until it exists, or without `--built` for a baseline with routes, `url_baseline` is
+partial and verify exits 3. `--urls` without `--built` is accepted only for a source baseline with no routes. `url_baseline` is
 then `not_applicable`, and `github_urls` compares every old path and anchor at its original path.
 Without `--urls`, a repository with no site exits 3, because its GitHub URLs went unchecked.
 
@@ -311,12 +316,21 @@ the old baseline never recorded. Apply the same plan again on the new upstream i
 
 | Key | Value |
 | --- | --- |
-| `schema` | `1` |
+| `schema` | `2` |
 | `base_commit` | The commit the plan was written against (HEAD must descend from it) |
 | `docs_dir` | The site's docs directory, usually `"docs"` |
 | `site_config` | `"zensical.toml"`, `"mkdocs.yml"`, or omitted when there is no site |
 | `blocks` | The block baseline path |
+| `mappings` | The mappings file; it may not exist yet |
+| `receipts` | The review receipts file `plan approve --mappings` writes |
+| `apply_log` | The log `plan apply --write` writes |
+| `report` | Optional: the report (Markdown) |
+| `urls` | Optional: the `check --save-baseline` URL baseline |
+| `inventory` | Optional: an `inventory --format json` report |
 | `[meta.sources]` | `"path" = "<sha256>"` for every file the plan moves, splits, merges, deletes or edits by `reference`, the site config and the blocks baseline; `plan validate` prints the missing ones with their hash. Markdown files inside the docs directory whose only change is a link rewrite are not listed: apply recomputes those edits and refuses unless the files are clean. A Markdown file outside the docs directory (README, RELEASING, AGENTS.md, a skill) is listed when its links to a moved page should be rewritten (gate G10); every listed file is bound to the approval |
+
+A plan written for schema 1 found its records by name; `plan` refuses it and prints the `[meta]`
+lines that make it a schema 2 plan.
 
 Entries are arrays of tables; paths are relative to the repository root:
 
@@ -420,6 +434,9 @@ classified from its current bytes: at its pre-image, at its post-image, or neith
 - `plan resume` performs the pending operations and finishes the cleanup.
 - `plan rollback` restores the completed ones from their backups.
 - Both refuse, and write nothing, while any path is neither (someone edited it after the crash).
+- The journal names its plan and apply log: recovery refuses it for another `--plan`, after the
+  plan's `[meta] apply_log` changed, or when an older docstool wrote it (finish that apply with
+  the docstool that started it before moving the plan to schema 2).
   Show the user the listed paths; do not "fix" them yourself.
 
 ## Hazards seen in real repositories
@@ -449,6 +466,6 @@ A restructure that touches more than about 30 files, or needs many mappings, is 
 several plans run in sequence, each through all six stages: for example, first archive the
 records, then move the published pages, then split mixed pages. Each plan gets its own approval;
 write the next plan only after the previous one verified. Each plan also gets its own block
-baseline (taken after the previous plan was applied, named in its `[meta] blocks`) and its own
-mappings and receipts (Artifacts); run every `plan` command of the next plan with
+baseline (taken after the previous plan was applied, named in its `[meta] blocks`) and declares
+its own mappings, receipts and apply log (Artifacts); run every `plan` command of the next plan with
 `--plan docs/internal/restructure/plan-2.toml`.

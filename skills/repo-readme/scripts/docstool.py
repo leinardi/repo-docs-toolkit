@@ -41,6 +41,7 @@ run incomplete (exit 3) instead of clean.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import hashlib
 import html
@@ -1876,38 +1877,25 @@ def _this_repo(repo: Repo, site: Site) -> set[str]:
     return names
 
 
-RESTRUCTURE_RECORDS = ("blocks.json", "urls.json", "report.md", "apply-log.json", "mappings.toml", "review-receipts.json")
-
-
-def plan_artifacts(repo: Repo) -> set[str]:
-    """The files of every restructure plan in the repository: the plan, its baselines, report,
-    log, mappings and receipts. A plan is a TOML file with [meta] schema and base_commit; nothing
-    else beside it is skipped (a pyproject.toml next to blocks.json is still scanned)."""
+def plan_artifacts(repo: Repo, site: Site | None = None) -> set[str]:
+    """The files of every restructure plan in the repository: the plan and the records its [meta]
+    declares (baselines, mappings, receipts, apply log, report). A plan is a TOML file with [meta]
+    schema and base_commit; a declared record is skipped only when it holds what docstool or the
+    workflow writes for that role, and only for a plan whose records are all sound (validate's
+    record checks), so a plan cannot hide a live file from the scan by naming it."""
     out: set[str] = set()
     for rel in repo.files:
         text = repo.text(rel)[0] if rel.lower().endswith(".toml") else None
         if text is None or not _is_plan_text(text):
             continue
-        meta = tomllib.loads(text)["meta"]
-        directory = PurePosixPath(rel).parent
+        plan = Plan(rel, text, tomllib.loads(text), str(PurePosixPath(rel).parent))
         out.add(rel)
-        # its own mappings and receipts, and the log apply writes beside it (one name per directory)
-        candidates = [_own_name(rel, "mappings.toml"), _own_name(rel, "review-receipts.json"), str(directory / "apply-log.json")]
-        if str(directory) != ".":
-            # a plan in its own directory owns the records named for it there; at the root these
-            # generic names may be anyone's, so only what the plan declares is its own
-            candidates += [str(directory / name) for name in RESTRUCTURE_RECORDS if not name.endswith(".md")]
-        if directory.parts[-2:] == ("internal", "restructure"):
-            # the report has no format to recognise: it is the plan's only where the workflow keeps
-            # its records, a directory drift reads as records too; anywhere else it is scanned
-            candidates.append(str(directory / "report.md"))
-        # each only inside the checkout and when its content is such a record: a live urls.json
-        # beside a plan is scanned
-        out.update(path for path in candidates if _inside(repo, path) and _is_record_text(path, repo.text(path)[0]))
-        for key in ("blocks", "inventory"):
-            # a declared baseline or inventory only when it is one: docstool's own JSON, inside the checkout
+        if _record_problems(repo, plan, site):
+            continue  # an unsound or schema 1 plan hides nothing
+        meta = plan.meta
+        for key in PLAN_RECORDS:
             path = meta.get(key)
-            if isinstance(path, str) and _inside(repo, path) and _is_declared_record(key, repo.text(path)[0]):
+            if isinstance(path, str) and _inside(repo, path) and _is_plan_record(key, path, repo.text(path)[0]):
                 out.add(str(PurePosixPath(path)))  # the scan's spelling: ./x.json is x.json
     return out
 
@@ -1923,35 +1911,41 @@ def _inside(repo: Repo, rel: str) -> bool:
         return False  # missing, or a symlink loop: not a record docstool can vouch for, so it is scanned
 
 
-def _is_record_text(rel: str, text: str | None) -> bool:
-    """Whether a file holds what docstool or the restructure workflow writes under that name."""
+def _is_plan_record(role: str, rel: str, text: str | None) -> bool:
+    """Whether a file holds what docstool or the restructure workflow writes for that [meta] role."""
     if text is None:
         return False
-    if rel.endswith(".md"):
-        return True  # the plan's report, written beside it by the agent
-    if rel.endswith(".toml"):
+    if role == "report":
+        return rel.lower().endswith(".md")  # the agent's report: Markdown with no format to recognise
+    if role == "mappings":
         try:
             data = tomllib.loads(text)
         except tomllib.TOMLDecodeError:
             return False
-        return set(data) <= {"rewritten", "dropped", "github_loss"}
+        # what _load_mappings accepts: arrays of tables, each with a list of string blocks
+        return set(data) <= set(MAPPING_TYPES) and all(
+            isinstance(entries, list)
+            and all(
+                isinstance(entry, dict) and isinstance(entry.get("blocks", []), list) and all(isinstance(b, str) for b in entry.get("blocks", []))
+                for entry in entries
+            )
+            for entries in data.values()
+        )
+    if role in ("blocks", "inventory"):
+        return _is_declared_record(role, text)
     try:
         data = json.loads(text)
     except ValueError:
         return False
     if not isinstance(data, dict):
         return False
-    # the shape docstool writes under that name, not merely its marker
-    name = PurePosixPath(rel).name
-    if name.startswith("review-receipts"):
+    if role == "receipts":
         return set(data) == {"receipts"} and isinstance(data["receipts"], list)
-    if name == "apply-log.json":
+    if role == "apply_log":
         # what _finalise writes
         return data.get("status") == "completed" and isinstance(data.get("plan_sha256"), str) and isinstance(data.get("paths"), dict)
-    if name == "urls.json":
+    if role == "urls":
         return data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
-    if name == "blocks.json":
-        return _is_declared_record("blocks", text)
     return False
 
 
@@ -1990,7 +1984,7 @@ def scan_couplings(corpus: Corpus, report: Report) -> list[dict[str, Any]]:
 
     # a restructure's own artifacts (baselines, logs, receipts, the report) name every old path on
     # purpose: they are records of the move, not references that must keep resolving
-    artifacts = plan_artifacts(repo)
+    artifacts = plan_artifacts(repo, site)
     for rel in repo.files:
         if rel in artifacts:
             excluded += 1
@@ -6124,15 +6118,28 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
 # plan: validate, approve, apply, resume, rollback, verify a restructure
 # ---------------------------------------------------------------------------------------------
 
-PLAN_SCHEMA = 1
+PLAN_SCHEMA = 2
 PLAN_TYPES = ("move", "archive", "split", "merge", "anchor", "reference", "freeze", "keep", "stub", "delete", "decision")
 MAPPING_TYPES = ("rewritten", "dropped", "github_loss")
 JOURNAL_NAME = ".apply-journal.json"
-LOG_NAME = "apply-log.json"
+TEMPORARY_SUFFIX = ".docstool-tmp"
 STAGING_NAME = ".staging"
 BACKUPS_NAME = ".backups"
-RECEIPTS_NAME = "review-receipts.json"
-MAPPINGS_NAME = "mappings.toml"
+# The [meta] keys that name a plan's records, the four every plan declares first. A plan reads and
+# writes only these, never a file it finds by name.
+PLAN_RECORDS = ("blocks", "mappings", "receipts", "apply_log", "inventory", "urls", "report")
+REQUIRED_RECORDS = ("blocks", "mappings", "receipts", "apply_log")
+# one plan's alone: plans run in sequence may share a baseline, never these
+OWN_RECORDS = ("mappings", "receipts", "apply_log")
+RECORD_ROLES = {
+    "blocks": "the inventory --blocks baseline",
+    "mappings": "the plan's mappings file (TOML with rewritten, dropped and github_loss tables)",
+    "receipts": "the receipts file plan approve --mappings writes",
+    "apply_log": "the log plan apply --write writes",
+    "inventory": "an inventory --format json report",
+    "urls": "a check --save-baseline URL baseline",
+    "report": "the restructure report (Markdown)",
+}
 APPROVAL_RE = re.compile(r"(?m)^\[approval\][ \t]*$")
 SENSITIVE_RE = re.compile(r"\b(?:warning|caution|never|must not|do not|don't|before you|requires?)\b", re.IGNORECASE)
 REF_LABEL_RE = re.compile(r"(?<!!)\[(`?)([^\]`\n]+)\1\]\[([^\]\n]*)\]")
@@ -6171,13 +6178,14 @@ def decisions_digest(data: dict[str, Any]) -> str:
     return sha256_bytes(json.dumps(decisions, sort_keys=True, default=str, ensure_ascii=False).encode())
 
 
-def _fsync_write(path: Path, data: bytes) -> None:
+def _fsync_write(path: Path, data: bytes, *, exclusive: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # never through a symlink: a planted plan.toml.tmp or blocks.json.tmp link must not redirect the
     # write outside the repository (O_NOFOLLOW refuses it with ELOOP; the check covers its absence)
     if path.is_symlink():
         raise UsageError(f"refusing to write through a symlink: {path}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    # exclusive: a temporary file of docstool's own, never one that was already there
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_EXCL if exclusive else os.O_TRUNC) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags, 0o666)
     except OSError as error:
@@ -6224,99 +6232,127 @@ class Plan:
     def artifact(self, name: str) -> str:
         return f"{self.directory}/{name}" if self.directory != "." else name
 
-    def own(self, name: str) -> str:
-        return _own_name(self.rel, name)
 
-
-def _own_name(plan_rel: str, name: str) -> str:
-    """An artifact of one plan alone: plan.toml keeps mappings.toml, plan-2.toml gets mappings-2.toml.
-
-    Plans run in sequence share a directory, and each one's mappings and receipts name blocks of
-    its own baseline.
-    """
-    path = PurePosixPath(plan_rel)
+def _schema_hint(repo: Repo, plan: Plan) -> str:
+    """The [meta] lines that make a schema 1 plan a schema 2 one: the records schema 1 found by name."""
+    path = PurePosixPath(plan.rel)
     stem = path.stem
-    if stem != "plan":
-        base, _, extension = name.partition(".")
-        suffix = stem[4:] if stem.startswith("plan") and stem[4:5] in ("-", "_", ".") else "-" + stem
-        name = f"{base}{suffix}.{extension}"
-    return str(path.parent / name) if str(path.parent) != "." else name
+    suffix = "" if stem == "plan" else stem[4:] if stem.startswith("plan") and stem[4:5] in ("-", "_", ".") else "-" + stem
+
+    def at(name: str) -> str:
+        return str(path.parent / name) if str(path.parent) != "." else name
+
+    lines = [
+        "schema = 2",
+        f'mappings = "{at(f"mappings{suffix}.toml")}"',
+        f'receipts = "{at(f"review-receipts{suffix}.json")}"',
+        f'apply_log = "{at("apply-log.json")}"',
+    ]
+    lines += [f'{key} = "{at(name)}"' for key, name in (("urls", "urls.json"), ("report", "report.md")) if (repo.root / at(name)).is_file()]
+    return (
+        "A schema 2 plan names its own records in [meta]; schema 1 found them by name. Add, with the files this plan"
+        " uses (a plan that read the shared mappings.toml names that file): " + "; ".join(lines)
+    )
 
 
-def _plan_file(context: PlanContext, name: str) -> str:
-    """The mappings or receipts file of this plan, never one that leads out of the checkout."""
-    rel = _plan_file_name(context, name)
-    if (context.repo.root / rel).exists() and not _inside(context.repo, rel):
-        raise UsageError(f"{rel} leads outside the repository (a symlink): refusing to read it")
-    return rel
+def _record_problems(repo: Repo, plan: Plan, site: Site | None) -> list[str]:
+    """Why the records [meta] declares cannot be this plan's: a schema 1 plan, a missing or unsafe
+    path, a file of apply's transaction, a report outside the plan's directory, a published page,
+    one file in two roles, a file that holds something else, or a record another plan declares."""
+    meta = plan.meta
+    if meta.get("schema") != PLAN_SCHEMA:
+        return [f"[meta] schema must be {PLAN_SCHEMA}. {_schema_hint(repo, plan)}"]
+    problems: list[str] = []
+    seen: dict[str, str] = {plan.rel.casefold(): "the plan itself"}
+    # a record is skipped by the scan and written by docstool: never a file the plan's entries change
+    named = {
+        p.casefold()
+        for kind in PLAN_TYPES
+        if kind not in ("keep", "freeze", "decision")
+        for e in plan.entries(kind)
+        for k in ("from", "to", "path", "file", "into", "target")
+        for p in _paths_of(e, k)
+    }
+    for key in PLAN_RECORDS:
+        value = meta.get(key)
+        if value is None and key not in REQUIRED_RECORDS:
+            continue
+        if not isinstance(value, str) or not value:
+            problems.append(f"[meta] {key} must name {RECORD_ROLES[key]}")
+            continue
+        problem = _path_problem(repo, value)
+        if problem:
+            problems.append(f"[meta] {key} {value!r}: {problem}")
+            continue
+        parents = [str(parent) for parent in reversed(PurePosixPath(value).parents) if str(parent) != "."]
+        blocked = next((p for p in parents if (repo.root / p).exists() and not (repo.root / p).is_dir()), None)
+        if blocked:
+            # nothing can ever be written there: apply would fail only after changing the documents
+            problems.append(f"[meta] {key} {value} lies under {blocked}, which is not a directory")
+            continue
+        names = [part.casefold() for part in PurePosixPath(value).parts]
+        if (
+            names[-1] in (JOURNAL_NAME, JOURNAL_NAME + ".tmp")
+            or STAGING_NAME in names
+            or BACKUPS_NAME in names
+            or names[-1].endswith(TEMPORARY_SUFFIX)
+        ):
+            problems.append(f"[meta] {key} {value} is a file of apply's own transaction")
+            continue
+        if value.casefold() in named:
+            problems.append(f"[meta] {key} {value} is a file the plan itself moves or edits")
+            continue
+        if key == "report" and (plan.directory == "." or not PurePosixPath(value).is_relative_to(plan.directory)):
+            # the report has no format to recognise, and the scan skips it: only beside its plan
+            problems.append(f"[meta] report {value} must sit in the plan's directory, and a plan at the repository root has none")
+            continue
+        if key == "report" and site is not None and site.published(value):
+            problems.append(f"[meta] {key} {value} is a published page: the plan's records stay out of the site")
+            continue
+        # compared without case: on a case-insensitive checkout Mappings.toml is mappings.toml
+        if value.casefold() in seen:
+            problems.append(f"[meta] {key} and {seen[value.casefold()]} name one file, {value}")
+            continue
+        seen[value.casefold()] = f"[meta] {key}"
+        path = repo.root / value
+        if path.exists() and not _is_plan_record(key, value, repo.text(value)[0] if path.is_file() else None):
+            problems.append(f"[meta] {key} {value} is not {RECORD_ROLES[key]}: a plan never reads or overwrites another file")
+    for other in repo.files:
+        text = repo.text(other)[0] if other != plan.rel and other.lower().endswith(".toml") else None
+        if text is None or not _is_plan_text(text):
+            continue
+        theirs = tomllib.loads(text)["meta"]
+        problems += [
+            f"[meta] {key} {meta[key]} is the plan {other}"
+            for key in PLAN_RECORDS
+            if isinstance(meta.get(key), str) and meta[key].casefold() == other.casefold()
+        ]
+        for key in PLAN_RECORDS:
+            for their_key in PLAN_RECORDS:
+                value, their_value = meta.get(key), theirs.get(their_key)
+                if (
+                    (key in OWN_RECORDS or their_key in OWN_RECORDS)
+                    and isinstance(value, str)
+                    and isinstance(their_value, str)
+                    and value.casefold() == their_value.casefold()
+                ):
+                    problems.append(f"[meta] {key} {value} is also {other}'s {their_key}: each plan keeps its own mappings, receipts and apply log")
+    return problems
+
+
+def _plan_file(context: PlanContext, key: str) -> str:
+    """The record [meta] declares for this role; refused unless every record of the plan is sound."""
+    problems = _record_problems(context.repo, context.plan, context.site)
+    if problems:
+        raise UsageError(f"{context.plan.rel}: {problems[0]}")
+    return str(context.plan.meta[key])
 
 
 def _receipt_plans(repo: Repo, rel: str) -> set[str]:
-    """The plans a receipts file names (receipts written before receipts named their plan name none);
-    a file that leads out of the checkout is not read."""
-    if not _inside(repo, rel):
-        return set()
+    """The plans a receipts file names (receipts written before receipts named their plan name none)."""
     data = _read_json(repo.root / rel)
     receipts = data.get("receipts") if isinstance(data, dict) else None
-    if (repo.root / rel).exists() and not isinstance(receipts, list):
-        raise UsageError(f'{rel}: not a receipts file (expected {{"receipts": [...]}})')
     return {str(r["plan"]) for r in receipts or [] if isinstance(r, dict) and r.get("plan")}
-
-
-def _plan_file_name(context: PlanContext, name: str) -> str:
-    """The mappings or receipts file of this plan; a plan written before per-plan names keeps the
-    shared mappings.toml and review-receipts.json while no other plan can own them."""
-    plan, repo, root = context.plan, context.repo, context.repo.root
-    own, legacy = plan.own(MAPPINGS_NAME), plan.artifact(MAPPINGS_NAME)
-    # every plan load_plan would accept there, tracked or not and in any case of extension
-    directory = root / plan.directory
-    siblings = sorted(
-        rel
-        for path in (directory.iterdir() if directory.is_dir() else [])
-        if path.name.lower().endswith(".toml")
-        and path.is_file()
-        and not path.is_symlink()
-        and (rel := str(PurePosixPath(plan.directory) / path.name) if plan.directory != "." else path.name) != plan.rel
-        and _is_plan_text(repo.text(rel)[0] or "")
-    )
-    # two plan names that map to one file (plan-2.toml and 2.toml) would share mappings and receipts
-    # compared without case: on a case-insensitive checkout Mappings-2.toml is mappings-2.toml
-    clash = [s for s in siblings if _own_name(s, MAPPINGS_NAME).lower() == own.lower()]
-    if clash:
-        raise UsageError(f"{plan.rel} and {', '.join(clash)} would share {own} and {plan.own(RECEIPTS_NAME)}: rename one of the plans")
-    if own == legacy:
-        # plan.toml's own names are the shared ones: another plan written before per-plan names,
-        # with no file of its own yet, may own them
-        if (root / legacy).exists():
-            owners = [s for s in siblings if not (root / _own_name(s, MAPPINGS_NAME)).exists()]
-            if owners:
-                raise UsageError(
-                    f"{legacy} and {plan.artifact(RECEIPTS_NAME)} may belong to {plan.rel} or to {', '.join(owners)}."
-                    f" If they are {owners[0]}'s, rename them to {_own_name(owners[0], MAPPINGS_NAME)} and"
-                    f" {_own_name(owners[0], RECEIPTS_NAME)}; if they are {plan.rel}'s, create an empty"
-                    f" {_own_name(owners[0], MAPPINGS_NAME)} for {owners[0]}"
-                )
-        return own if name == MAPPINGS_NAME else plan.own(name)
-    receipts, own_receipts = plan.artifact(RECEIPTS_NAME), plan.own(RECEIPTS_NAME)
-    # the mappings moved to their own name but the receipts did not: they would be left for whichever
-    # plan next writes the shared name, unless another plan beside it may own that name: plan.toml,
-    # or one without its own mappings yet (the ambiguity check names the files when that one loads)
-    orphaned = (root / own).exists() and (root / receipts).exists() and not (root / own_receipts).exists()
-    owners = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == legacy or not (root / _own_name(s, MAPPINGS_NAME)).exists()]
-    # receipts that name their plans say whose they are; only older ones leave it to the siblings
-    recorded = _receipt_plans(repo, receipts) if orphaned else set()
-    if orphaned and (plan.rel in recorded if recorded else not owners):
-        raise UsageError(f"{own} exists but its receipts are still in {receipts}: rename {receipts} to {own_receipts} too")
-    if (root / own).exists() or not (root / legacy).exists():
-        return plan.own(name)
-    others = siblings
-    if others:
-        raise UsageError(
-            f"{legacy} and {receipts} may belong to {plan.rel} or to {', '.join(others)}, which now share the directory."
-            f" If they are {plan.rel}'s, rename them to {own} and {own_receipts};"
-            f" if they are {others[0]}'s, create an empty {own} for {plan.rel}"
-        )
-    return plan.artifact(name)
 
 
 def _is_plan_text(text: str) -> bool:
@@ -6335,10 +6371,16 @@ def _paths_of(entry: dict[str, Any], key: str) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
 
 
-def load_plan(repo: Repo, rel: str) -> Plan:
+def load_plan(repo: Repo, rel: str, *, recovering: bool = False) -> Plan:
     if not rel.lower().endswith(".toml"):
-        # its mappings and receipts are named after its stem, which a plan-2.txt would share with plan-2.toml
+        # only a .toml file is found as a plan, so only one can declare records the scan skips
         raise UsageError(f"{rel}: a plan is a .toml file")
+    # recovery authenticates the plan by its journal instead, so a plan ignored since the
+    # interruption can still be resumed or rolled back
+    if not recovering and (repo.root / rel).is_file() and rel not in repo.file_set:
+        # other plans are found among the repository's files; a plan git ignores could share their
+        # records unseen
+        raise UsageError(f"{rel} is ignored by git: a plan must be one of the repository's files, as the plans it is checked against are")
     text, status = repo.text(rel)
     if text is None:
         raise UsageError(f"{rel}: {status}")
@@ -6362,7 +6404,7 @@ class PlanContext:
                 "markdown", "partial" if self.corpus.unreadable else "complete", ", ".join(self.corpus.unreadable) or f"{len(self.corpus.docs)} files"
             )
         )
-        self.plan = load_plan(self.repo, _plan_rel(self.repo, str(args.plan)))
+        self.plan = load_plan(self.repo, _plan_rel(self.repo, str(args.plan)), recovering=args.action in ("resume", "rollback"))
         # what verify found, for the mappings scaffold
         self.baseline: list[dict[str, Any]] | None = None
         self.unmatched: list[int] = []  # baseline positions with no block left, one per occurrence
@@ -6450,18 +6492,12 @@ def validate_plan(context: PlanContext) -> None:
     unknown = sorted(set(plan.data) - {"meta", "approval", *PLAN_TYPES})
     for key in unknown:
         error("plan-schema", f"unknown table [{key}]" + (" (rewritten/dropped mappings go in mappings.toml)" if key in MAPPING_TYPES else ""))
-    if meta.get("schema") != PLAN_SCHEMA:
-        error("plan-schema", f"[meta] schema must be {PLAN_SCHEMA}")
+    for record_problem in _record_problems(repo, plan, site):
+        error("plan-schema", record_problem)
     if str(meta.get("docs_dir", "")) != site.docs_dir:
         error("plan-schema", f"[meta] docs_dir is {meta.get('docs_dir')!r}; the site config says {site.docs_dir!r}")
     if (meta.get("site_config") or None) != site.config:
         error("plan-schema", f"[meta] site_config is {meta.get('site_config')!r}; the repository has {site.config!r}")
-    if not isinstance(meta.get("blocks"), str):
-        error(
-            "plan-schema",
-            "[meta] blocks must name the inventory --blocks baseline",
-            suggestion="docstool inventory --blocks docs/internal/restructure/blocks.json",
-        )
     base = meta.get("base_commit")
     if not isinstance(base, str) or not repo.is_git or git(repo.root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is None:
         error("plan-base", f"[meta] base_commit {base!r} is not a commit in this repository")
@@ -6772,7 +6808,7 @@ def _check_inbound(
         numbers.update(h.number for h in inside if h.number)
         slugs.update(h.gh_slug for h in inside)
     deleted = {str(e.get("path", "")) for e in context.plan.entries("delete")}
-    artifacts = plan_artifacts(context.repo)
+    artifacts = plan_artifacts(context.repo, context.site)
     site = context.site
     # the Markdown files after the plan, to resolve a citation the way the scanner does
     after = (set(corpus.docs) - set(moved) - deleted) | set(moved.values()) | stubs
@@ -6909,7 +6945,7 @@ def _check_directory_mentions(
         + r")(?:/(?=[^\w.@+-]|$)|(?=[^\w./@+-]|$))"
     )
     archived = {str(e.get("from", "")) for e in plan.entries("archive")}
-    artifacts = plan_artifacts(repo)
+    artifacts = plan_artifacts(repo, site)
     for rel in repo.files:
         if rel in artifacts or rel in archived:
             continue  # the plans' own records, and records archived as written (G7)
@@ -7505,6 +7541,16 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
                 op["path"],
                 suggestion=_FREEZE_HINT,
             )
+    # a record is never rewritten: not by an entry (validate) and not by a computed link edit
+    records = {str(v).casefold(): k for k, v in plan.meta.items() if k in PLAN_RECORDS and isinstance(v, str)}
+    for op in ops:
+        path = op["path"].casefold()
+        if path in records:
+            context.error("plan-schema", f"apply would change [meta] {records[path]} {op['path']}: a record is never rewritten", op["path"])
+        # a record under a file apply writes could never be written (or read) there
+        for record, key in records.items():
+            if op["post"] is not None and record.startswith(path + "/"):
+                context.error("plan-schema", f"[meta] {key} {plan.meta[key]} lies under {op['path']}, a file apply writes", op["path"])
     return ops, redirects
 
 
@@ -7631,13 +7677,16 @@ def _read_json(path: Path) -> Any:
         return None
 
 
-def _cleanup(art: Path, *, keep_log: bool = True) -> None:
+def _cleanup(root: Path, art: Path, journal: dict[str, Any] | None, *, keep_log: bool = True) -> None:
+    """Remove what the transaction made: staging, backups, and the log's temporary file it named."""
     for name in (STAGING_NAME, BACKUPS_NAME):
         if (art / name).exists():
             shutil.rmtree(art / name)
-    (art / (LOG_NAME + ".tmp")).unlink(missing_ok=True)
-    if not keep_log:
-        (art / LOG_NAME).unlink(missing_ok=True)
+    if journal is not None:
+        # a log path that cannot be removed never keeps recovery from clearing the journal
+        for rel in [journal["log_tmp"]] + ([] if keep_log else [journal["log"]]):
+            with contextlib.suppress(OSError):
+                (root / rel).unlink(missing_ok=True)
 
 
 def _restore(root: Path, art: Path, index: int, entry: dict[str, Any]) -> None:
@@ -7660,11 +7709,12 @@ def _finalise(root: Path, art: Path, journal: dict[str, Any]) -> None:
         "plan_sha256": journal["plan_sha256"],
         "paths": {e["path"]: {"pre": e["pre"], "post": e["post"]} for e in journal["ops"]},
     }
-    temporary = art / (LOG_NAME + ".tmp")
-    _fsync_write(temporary, _json_bytes(log))
+    log_path, temporary = root / journal["log"], root / journal["log_tmp"]
+    temporary.unlink(missing_ok=True)  # the journal named it: left by this transaction's own crash
+    _fsync_write(temporary, _json_bytes(log), exclusive=True)
     _crash_point("log-tmp")
-    os.replace(temporary, art / LOG_NAME)
-    _fsync_dir(art)
+    os.replace(temporary, log_path)
+    _fsync_dir(log_path.parent)
     _crash_point("after-log")
     if (art / STAGING_NAME).exists():
         shutil.rmtree(art / STAGING_NAME)
@@ -7683,7 +7733,7 @@ def _write_journal(art: Path, journal: dict[str, Any]) -> None:
     _fsync_dir(art)
 
 
-def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: str) -> None:
+def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: str, plan: str, log: str) -> None:
     """Apply the operations with a write-ahead journal; roll back on any failure."""
     staging, backups = art / STAGING_NAME, art / BACKUPS_NAME
     if staging.exists() or backups.exists():
@@ -7695,6 +7745,10 @@ def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: st
             if op["old"] is not None:
                 _fsync_write(backups / str(index), op["old"])
         journal: dict[str, Any] = {
+            # whose transaction this is: recovery refuses any other plan, and any other log
+            "plan": plan,
+            "log": log,
+            "log_tmp": _temporary_name(root / log).relative_to(root).as_posix(),
             "plan_sha256": digest,
             "new_dirs": _new_dirs(root, [op["path"] for op in ops if op["post"] is not None]),
             "ops": [
@@ -7712,7 +7766,7 @@ def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: st
         _write_journal(art, journal)
     except OSError as error:
         # nothing in the tree has changed yet: drop the half-written staging and refuse
-        _cleanup(art)
+        _cleanup(root, art, None)
         (art / JOURNAL_NAME).unlink(missing_ok=True)
         raise UsageError(f"apply failed while staging ({error}); nothing was changed") from error
     try:
@@ -7727,7 +7781,7 @@ def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: st
             if _state_of(root, entry) == "post":
                 _restore(root, art, index, entry)
         _remove_new_dirs(root, journal)
-        _cleanup(art)
+        _cleanup(root, art, journal)
         (art / JOURNAL_NAME).unlink(missing_ok=True)
         raise UsageError(f"apply failed ({error}); every completed operation was rolled back") from error
     _finalise(root, art, journal)
@@ -7768,6 +7822,25 @@ def _plan_art(context: PlanContext) -> Path:
     return context.repo.root / context.plan.directory
 
 
+def _plan_log(context: PlanContext) -> Path:
+    """The apply log the plan declares in [meta] apply_log."""
+    return context.repo.root / _plan_file(context, "apply_log")
+
+
+def _declared_log(context: PlanContext) -> str:
+    """[meta] apply_log, checked only as far as recovery needs: a schema 2 plan and a safe path. The
+    rest of the record checks guard approval and apply; a record problem that appears after an
+    interruption must not keep the tree from being restored."""
+    plan = context.plan
+    if plan.meta.get("schema") != PLAN_SCHEMA:
+        raise UsageError(f"{plan.rel}: [meta] schema must be {PLAN_SCHEMA}. {_schema_hint(context.repo, plan)}")
+    value = plan.meta.get("apply_log")
+    problem = _path_problem(context.repo, value) if isinstance(value, str) and value else f"must name {RECORD_ROLES['apply_log']}"
+    if problem:
+        raise UsageError(f"{plan.rel}: [meta] apply_log {value!r}: {problem}")
+    return str(value)
+
+
 def _approval_state(plan: Plan) -> str:
     approval = plan.data.get("approval")
     if not isinstance(approval, dict):
@@ -7776,9 +7849,8 @@ def _approval_state(plan: Plan) -> str:
 
 
 def _recognise_applied(context: PlanContext) -> bool:
-    """True when apply-log.json says this plan is applied and every path is at its post-image."""
-    art = _plan_art(context)
-    log = _read_json(art / LOG_NAME)
+    """True when the apply log says this plan is applied and every path is at its post-image."""
+    log = _read_json(_plan_log(context))
     if not isinstance(log, dict) or log.get("plan_sha256") != plan_digest(context.plan.text):
         return False
     states = {path: _state_of(context.repo.root, {"path": path, **hashes}) for path, hashes in log.get("paths", {}).items()}
@@ -7805,6 +7877,14 @@ def cmd_plan(args: argparse.Namespace, report: Report) -> list[str]:
         raise UsageError("plan mappings prints to stdout only, so it can never overwrite a plan artifact")
     report.text_max = args.max
     context = PlanContext(args, report)
+    # the URL baseline the plan declares is the one verify compares; --urls may only repeat it
+    declared_urls = context.plan.meta.get("urls")
+    args.urls_from_meta = False
+    if isinstance(declared_urls, str) and declared_urls:
+        if args.urls and _root_path(args, args.urls).resolve() != (context.repo.root / declared_urls).resolve():
+            raise UsageError(f"--urls {args.urls} is not the URL baseline the plan declares ([meta] urls {declared_urls})")
+        args.urls_from_meta = not args.urls
+        args.urls = declared_urls
     required = ["config", "nav", "exclude_docs", "redirects", "markdown"]
     art = _plan_art(context)
     try:
@@ -7826,10 +7906,14 @@ def cmd_plan(args: argparse.Namespace, report: Report) -> list[str]:
             _approve_mappings(context, args)
             return ["conservation_baseline"]
         if (art / JOURNAL_NAME).exists() and action == "apply":
+            journal = _read_json(art / JOURNAL_NAME)
+            owner = journal.get("plan") if isinstance(journal, dict) else None
             context.error(
                 "plan-journal",
-                f"{context.plan.artifact(JOURNAL_NAME)} exists: an earlier apply did not finish",
-                suggestion="run plan resume or plan rollback",
+                f"{context.plan.artifact(JOURNAL_NAME)} exists: an earlier apply"
+                + (f" of {owner}" if isinstance(owner, str) and owner != context.plan.rel else "")
+                + " did not finish",
+                suggestion=f"run plan resume or plan rollback{f' --plan {owner}' if isinstance(owner, str) else ''}",
             )
             return required
         if action == "apply" and _recognise_applied(context):
@@ -7868,7 +7952,7 @@ def cmd_plan(args: argparse.Namespace, report: Report) -> list[str]:
             for line in dirty.strip().split("\n"):
                 context.error("plan-dirty", f"{line[3:]} has uncommitted changes; apply touches it")
             return required
-        run_transaction(context.repo.root, art, ops, plan_digest(context.plan.text))
+        run_transaction(context.repo.root, art, ops, plan_digest(context.plan.text), context.plan.rel, _plan_file(context, "apply_log"))
         report.data["state"] = f"applied: {len(ops)} paths written"
         return required
     except _Refused:
@@ -7891,10 +7975,7 @@ def _write_approval(context: PlanContext, by: str) -> None:
         + f"\n\n[approval]\nplan_sha256 = {json.dumps(digest)}\ndecisions_sha256 = {json.dumps(decisions)}\n"
         + f"approved_by = {json.dumps(by)}\ndate = {json.dumps(stamp)}\n"
     )
-    path = context.repo.root / plan.rel
-    temporary = path.with_name(path.name + ".tmp")
-    _fsync_write(temporary, text.encode())
-    os.replace(temporary, path)
+    _atomic_write(context.repo.root / plan.rel, text.encode())
     context.report.data["state"] = f"approved by {by}"
     context.report.data["approval"] = "approved"
     context.report.data["plan_sha256"] = digest
@@ -7912,10 +7993,19 @@ def inventory_json(root: Path) -> tuple[str, list[str]]:
     return render_json(report, incomplete), incomplete
 
 
+def _temporary_name(path: Path) -> Path:
+    """A fresh name beside path that no file has: docstool writes there and renames, so it never
+    overwrites or deletes a file of the same name with a .tmp suffix."""
+    return path.with_name(f".{path.name}.{os.urandom(6).hex()}{TEMPORARY_SUFFIX}")
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    _fsync_write(temporary, data)
-    os.replace(temporary, path)
+    temporary = _temporary_name(path)
+    _fsync_write(temporary, data, exclusive=True)
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     _fsync_dir(path.parent)
 
 
@@ -8043,8 +8133,10 @@ def _rebase(context: PlanContext, args: argparse.Namespace) -> None:
         )
     meta = plan.meta
     artifacts = [plan.directory] if plan.directory != "." else [plan.rel]
-    artifacts += [str(meta[key]) for key in ("blocks", "inventory") if isinstance(meta.get(key), str) and meta[key]]
-    status = git(root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ".", *[f":(exclude){a}" for a in artifacts])
+    artifacts += [str(meta[key]) for key in PLAN_RECORDS if isinstance(meta.get(key), str) and meta[key]]
+    status = git(
+        root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ".", *[f":(exclude,literal){a}" for a in artifacts]
+    )
     if status is None:
         refuse("git status failed, so the tree cannot be shown to be clean")
     else:
@@ -8053,13 +8145,12 @@ def _rebase(context: PlanContext, args: argparse.Namespace) -> None:
             refuse(f"{line[3:]}: the working tree is not clean (only the plan's artifacts may differ from {onto})", line[3:])
         if len(dirty) > 20:
             refuse(f"... and {len(dirty) - 20} more paths that are not clean")
-    art = _plan_art(context)
-    for name in (JOURNAL_NAME, LOG_NAME):
-        if (art / name).exists():
+    for rel in (plan.artifact(JOURNAL_NAME), _plan_file(context, "apply_log")):
+        if (root / rel).exists():
             refuse(
-                f"{plan.artifact(name)} exists: the plan was applied in this tree, or an apply was interrupted",
-                plan.artifact(name),
-                suggestion="rebase the unapplied plan: check out the upstream ref and bring over only plan.toml, report.md and mappings.toml",
+                f"{rel} exists: the plan was applied in this tree, or an apply was interrupted",
+                rel,
+                suggestion="rebase the unapplied plan: check out the upstream ref and bring over only the plan, its report and its mappings",
             )
     base = meta.get("base_commit")
     base_commit = ""
@@ -8172,20 +8263,40 @@ def _rebase(context: PlanContext, args: argparse.Namespace) -> None:
     report.data["state"] = f"rebased onto {onto} ({onto_commit[:12]}); the approval is {report.data['approval']}: approve again"
 
 
+def _check_journal(context: PlanContext, journal: dict[str, Any]) -> None:
+    """Refuse a journal that another plan, another apply log or an older docstool wrote."""
+    rel = context.plan.artifact(JOURNAL_NAME)
+    owner, log, log_tmp = journal.get("plan"), journal.get("log"), journal.get("log_tmp")
+    if not (isinstance(owner, str) and isinstance(log, str) and isinstance(log_tmp, str)):
+        raise UsageError(
+            f"{rel} was written by a docstool from before schema 2 plans: finish the interrupted apply with that"
+            " version (plan resume or plan rollback) before moving the plan to schema 2"
+        )
+    if owner != context.plan.rel:
+        raise UsageError(f"{rel} is the interrupted apply of {owner}: run plan resume or plan rollback with --plan {owner}")
+    declared = PurePosixPath(_declared_log(context))
+    temporary = PurePosixPath(log_tmp)
+    ours = temporary.parent == declared.parent and temporary.name.startswith(f".{declared.name}.") and temporary.name.endswith(TEMPORARY_SUFFIX)
+    if log != str(declared) or not ours:
+        raise UsageError(f"{rel} writes the apply log {log}, but [meta] apply_log is {declared}: declare {log} again to finish the apply")
+
+
 def _recover(context: PlanContext, action: str) -> None:
     root, art = context.repo.root, _plan_art(context)
     journal = _read_json(art / JOURNAL_NAME)
-    log = _read_json(art / LOG_NAME)
     if not isinstance(journal, dict):
         if (art / STAGING_NAME).exists() or (art / BACKUPS_NAME).exists():
             # the journal is written before any change, so without one the tree is untouched
-            _cleanup(art)
+            _cleanup(root, art, None)
             context.report.data["state"] = "removed the staging of a run that stopped before changing anything"
             return
+        log = _read_json(root / _declared_log(context))
         if action == "rollback" and isinstance(log, dict):
             raise UsageError("the apply completed and its backups are gone; revert it with git")
         context.report.data["state"] = "nothing to recover: no journal"
         return
+    _check_journal(context, journal)
+    log = _read_json(root / _declared_log(context))
     entries = journal.get("ops", [])
     states = [_state_of(root, e) for e in entries]
     finished = isinstance(log, dict) and log.get("plan_sha256") == journal.get("plan_sha256")
@@ -8195,7 +8306,7 @@ def _recover(context: PlanContext, action: str) -> None:
                 if state != "post":
                     context.error("plan-conflict", f"{entry['path']} is not at its post-image although the apply log says completed", entry["path"])
             return
-        _cleanup(art)
+        _cleanup(root, art, journal)
         (art / JOURNAL_NAME).unlink(missing_ok=True)
         context.report.data["state"] = "finished the interrupted cleanup; the plan is applied"
         return
@@ -8233,7 +8344,7 @@ def _recover(context: PlanContext, action: str) -> None:
             if state == "post":
                 _restore(root, art, index, entry)
         _remove_new_dirs(root, journal)
-        _cleanup(art, keep_log=not finished)
+        _cleanup(root, art, journal, keep_log=not finished)
         (art / JOURNAL_NAME).unlink(missing_ok=True)
         context.report.data["state"] = f"rolled back: {states.count('post')} operations undone"
 
@@ -8255,22 +8366,22 @@ def _block_hash(block: Block) -> str:
 
 
 def _load_mappings(context: PlanContext) -> list[dict[str, Any]]:
-    path = context.repo.root / _plan_file(context, MAPPINGS_NAME)
+    path = context.repo.root / _plan_file(context, "mappings")
     if not path.is_file():
         return []
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
-        raise UsageError(f"{_plan_file(context, MAPPINGS_NAME)}: {error}") from error
+        raise UsageError(f"{_plan_file(context, 'mappings')}: {error}") from error
     out = []
     for kind in MAPPING_TYPES:
         entries = data.get(kind, [])
         if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-            raise UsageError(f"{_plan_file(context, MAPPINGS_NAME)}: {kind} must be an array of tables")
+            raise UsageError(f"{_plan_file(context, 'mappings')}: {kind} must be an array of tables")
         for entry in entries:
             blocks = entry.get("blocks", [])
             if not isinstance(blocks, list) or not all(isinstance(h, str) for h in blocks):
-                raise UsageError(f"{_plan_file(context, MAPPINGS_NAME)}: mapping {entry.get('id', '?')}: blocks must be a list of hashes")
+                raise UsageError(f"{_plan_file(context, 'mappings')}: mapping {entry.get('id', '?')}: blocks must be a list of hashes")
         out += [{"kind": kind, **entry} for entry in entries]
     return out
 
@@ -8345,15 +8456,14 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
     context.report.data["review"] = review
     if [f for f in context.report.findings if f.severity == "Blocking"]:
         return
-    path = context.repo.root / _plan_file(context, RECEIPTS_NAME)
-    others = _receipt_plans(context.repo, _plan_file(context, RECEIPTS_NAME)) - {context.plan.rel}
+    path = context.repo.root / _plan_file(context, "receipts")
+    others = _receipt_plans(context.repo, _plan_file(context, "receipts")) - {context.plan.rel}
     if others:
-        # another plan's reviews sit in this file (its mappings moved without them): never overwrite them
+        # another plan's reviews sit in this file: never overwrite them
         raise UsageError(
-            f"{_plan_file(context, RECEIPTS_NAME)} holds receipts of {', '.join(sorted(others))}: rename it to that plan's receipts file first"
+            f"{_plan_file(context, 'receipts')} holds receipts of {', '.join(sorted(others))}: declare another [meta] receipts file for {context.plan.rel}"
         )
-    _fsync_write(path.with_name(path.name + ".tmp"), _json_bytes({"receipts": receipts}))
-    os.replace(path.with_name(path.name + ".tmp"), path)
+    _atomic_write(path, _json_bytes({"receipts": receipts}))
     context.report.data["state"] = f"{len(receipts)} review receipts written"
 
 
@@ -8571,7 +8681,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
     occurrences: dict[str, list[int]] = defaultdict(list)
     for index, (_rel, _block, digest) in enumerate(current):
         occurrences[digest].append(index)
-    receipts = {r["id"]: r for r in (_read_json(context.repo.root / _plan_file(context, RECEIPTS_NAME)) or {}).get("receipts", [])}
+    receipts = {r["id"]: r for r in (_read_json(context.repo.root / _plan_file(context, "receipts")) or {}).get("receipts", [])}
     baseline_digest = _baseline_digest(baseline)
     excused: Counter[str] = Counter()
     dropped_left: Counter[str] = Counter()  # of excused, the mentions by reviewed dropped mappings
@@ -8586,7 +8696,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
                     "mapping-unreviewed",
                     "P0",
                     "verified",
-                    _plan_file(context, MAPPINGS_NAME),
+                    _plan_file(context, "mappings"),
                     0,
                     f"mapping {entry.get('id')} has no review receipt",
                     suggestion="show the diff to the owner, then run plan approve --mappings",
@@ -8609,7 +8719,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
                     "receipt-invalid",
                     "P0",
                     "verified",
-                    _plan_file(context, RECEIPTS_NAME),
+                    _plan_file(context, "receipts"),
                     0,
                     f"mapping {entry.get('id')}: the entry, its baseline blocks or its destination changed after review",
                     suggestion="review it again",
@@ -8774,7 +8884,10 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         "unaccounted": unaccounted,
         "excused_by_mappings": sum(1 for i in matched if i is None) - unaccounted,
     }
-    if args.urls:
+    if args.urls and getattr(args, "urls_from_meta", False) and not _root_path(args, args.urls).is_file():
+        report.coverage.append(CoverageRow("url_baseline", "partial", f"not checked: [meta] urls {args.urls} does not exist yet"))
+        required.append("url_baseline")  # the plan declares a baseline: verify is incomplete without it
+    elif args.urls:
         urls = _read_json(_root_path(args, args.urls))
         if not isinstance(urls, dict):
             raise UsageError(f"{args.urls}: not a URL baseline")
@@ -8793,6 +8906,11 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             required.append("url_baseline")
         elif no_site:
             report.coverage.append(CoverageRow("url_baseline", "not_applicable", "the baseline has no built-site routes"))
+        elif getattr(args, "urls_from_meta", False):
+            report.coverage.append(
+                CoverageRow("url_baseline", "partial", f"not checked: pass --built to compare the new site with [meta] urls {args.urls}")
+            )
+            required.append("url_baseline")
         else:
             raise UsageError("plan verify --urls needs --built NEW_SITE unless the baseline is a source baseline with no site routes")
         if no_site:
@@ -9212,7 +9330,9 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--onto", help="rebase: the fetched upstream ref (under refs/remotes/) that HEAD is checked out at")
     plan.add_argument("--by", help="approve: who approves (gate G9)")
     plan.add_argument("--mappings", action="store_true", help="approve: write review receipts for mappings.toml instead of the plan approval")
-    plan.add_argument("--urls", help="verify, mappings: also check a saved URL baseline (a site's needs --built)")
+    plan.add_argument(
+        "--urls", help="verify, mappings: also check a saved URL baseline (a site's needs --built); defaults to [meta] urls, which it must match"
+    )
     plan.add_argument("--built", help="verify or mappings with --urls: the new site-build output")
     drift = sub.add_parser("drift", help="find commands, flags, env vars and paths the docs name that the code no longer has")
     _common(drift)

@@ -87,11 +87,14 @@ def write_plan(repo: Path, entries: dict[str, list[dict[str, Any]]], sources: li
         assert code in (0, 1, 3), code
     hashed = sorted({*(sources or []), f"{ART}/blocks.json", "zensical.toml"})
     fields: dict[str, Any] = {
-        "schema": 1,
+        "schema": 2,
         "base_commit": head(repo),
         "docs_dir": "docs",
         "site_config": "zensical.toml",
         "blocks": f"{ART}/blocks.json",
+        "mappings": f"{ART}/mappings.toml",
+        "receipts": f"{ART}/review-receipts.json",
+        "apply_log": f"{ART}/apply-log.json",
     }
     fields.update(meta or {})
     if fields["site_config"] != "zensical.toml":
@@ -1534,7 +1537,7 @@ def _dirty(repo: Path) -> str:
 
 
 def _applied(repo: Path) -> str:
-    (repo / ART / "apply-log.json").write_text("{}\n", encoding="utf-8")
+    (repo / ART / "apply-log.json").write_text('{"status": "completed", "plan_sha256": "x", "paths": {}}\n', encoding="utf-8")
     return "origin/main"
 
 
@@ -1726,13 +1729,14 @@ def test_a_planted_temp_symlink_is_never_written_through(tmp_path: Path, command
     repo, _ = approved_upstream_plan(tmp_path)
     outside = tmp_path / "outside.txt"
     outside.write_text("precious\n", encoding="utf-8")
+    # docstool writes to a fresh temporary name of its own, so a planted one is neither followed nor removed
+    planted = repo / ART / ("blocks.json.tmp" if command == "rebase" else "plan.toml.tmp")
+    planted.symlink_to(outside)
     if command == "rebase":
-        (repo / ART / "blocks.json.tmp").symlink_to(outside)
-        code = docstool_code(repo, "plan", "rebase", "--onto", "origin/main", "--write")
+        docstool_code(repo, "plan", "rebase", "--onto", "origin/main", "--write")
     else:
-        (repo / ART / "plan.toml.tmp").symlink_to(outside)
-        code = docstool_code(repo, "plan", "approve", "--by", "Owner")
-    assert code == 2
+        assert docstool_code(repo, "plan", "approve", "--by", "Owner") == 0
+    assert planted.is_symlink()
     assert outside.read_text(encoding="utf-8") == "precious\n"
 
 
@@ -1740,3 +1744,15 @@ def test_rebase_needs_onto_and_onto_needs_rebase(tmp_path: Path) -> None:
     repo, _ = approved_upstream_plan(tmp_path)
     assert docstool_code(repo, "plan", "rebase") == 2
     assert docstool_code(repo, "plan", "validate", "--onto", "origin/main") == 2
+
+
+def test_rebase_takes_declared_records_literally(tmp_path: Path) -> None:
+    repo, _ = approved_upstream_plan(tmp_path)
+    plan = repo / ART / "plan.toml"
+    # a record named like a pathspec glob must not exclude the dirty pages it matches
+    plan.write_text(plan.read_text(encoding="utf-8").replace("[meta]\n", '[meta]\ninventory = "*.md"\n', 1), encoding="utf-8")
+    _dirty(repo)
+    code, report = rebase(repo, "--write", onto="origin/main")
+    assert code == 1, report
+    assert any("docs/guide.md: the working tree is not clean" in f["message"] for f in report["findings"]), report["findings"]
+    assert not (repo / "*.md").exists()

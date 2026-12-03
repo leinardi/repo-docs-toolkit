@@ -5,11 +5,19 @@
 # Replace every path, the commit and the hashes; plan validate names whatever is still wrong.
 
 [meta]
-schema = 1
+schema = 2
 base_commit = "<base commit>"  # git rev-parse HEAD when the plan is written
 docs_dir = "docs"
 site_config = "zensical.toml"  # omit when the repository has no site
+# The plan's records: docstool reads and writes these files and no others. A second plan in the
+# same directory names its own mappings, receipts and apply log (mappings-2.toml, ...).
 blocks = "docs/internal/restructure/blocks.json"  # written by inventory --blocks
+mappings = "docs/internal/restructure/mappings.toml"  # written by you; may not exist yet
+receipts = "docs/internal/restructure/review-receipts.json"  # written by plan approve --mappings
+apply_log = "docs/internal/restructure/apply-log.json"  # written by plan apply --write
+report = "docs/internal/restructure/report.md"  # optional: your report, never scanned
+# urls = "docs/internal/restructure/urls.json"  # optional: the check --save-baseline file
+# inventory = "docs/internal/restructure/inventory.json"  # optional: inventory --format json
 
 [meta.sources]
 # Every file the plan reads or writes, with its SHA-256; plan validate prints the missing ones.
