@@ -436,7 +436,13 @@ classified from its current bytes: at its pre-image, at its post-image, or neith
 - Both refuse, and write nothing, while any path is neither (someone edited it after the crash).
 - The journal names its plan and apply log: recovery refuses it for another `--plan`, after the
   plan's `[meta] apply_log` changed, or when an older docstool wrote it (finish that apply with
-  the docstool that started it before moving the plan to schema 2).
+  the docstool that started it before moving the plan to schema 2). While the journal sits
+  beside its plan and that plan still declares the log, no other plan may declare it. When the
+  log's path has come to lead through a symlink, `plan resume` refuses, and so does `plan
+  rollback` once the journal is marked as finalising (the mark is set just before the completion
+  log is written, and a journal from an older docstool counts as marked); before that, rollback
+  restores the files without touching the log. A journal that cannot be read leaves every plan's
+  records unsound, because the log it reserves is unknown.
   Show the user the listed paths; do not "fix" them yourself.
 
 ## Hazards seen in real repositories
