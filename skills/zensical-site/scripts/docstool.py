@@ -58,7 +58,7 @@ import tempfile
 import textwrap
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -1888,17 +1888,51 @@ def plan_artifacts(repo: Repo) -> set[str]:
         meta = tomllib.loads(text)["meta"]
         directory = PurePosixPath(rel).parent
         out.add(rel)
-        out.update(_own_name(rel, name) for name in ("mappings.toml", "review-receipts.json", "apply-log.json"))
+        # its own mappings and receipts, and the log apply writes beside it (one name per directory)
+        candidates = [_own_name(rel, "mappings.toml"), _own_name(rel, "review-receipts.json"), str(directory / "apply-log.json")]
         if str(directory) != ".":
             # a plan in its own directory owns the records named for it there; at the root these
             # generic names (report.md) may be anyone's, so only what the plan declares is its own
-            out.update(str(directory / name) for name in RESTRUCTURE_RECORDS)
+            candidates += [str(directory / name) for name in RESTRUCTURE_RECORDS]
+        # each only when its content is such a record: a live urls.json beside a plan is scanned
+        out.update(path for path in candidates if _is_record_text(path, repo.text(path)[0]))
         for key in ("blocks", "inventory"):
-            # a declared baseline or inventory only when it is one: docstool's own JSON
+            # a declared baseline or inventory only when it is one: docstool's own JSON, inside the checkout
             path = meta.get(key)
-            if isinstance(path, str) and _is_docstool_json(repo.text(path)[0]):
+            if isinstance(path, str) and _inside(repo, path) and _is_docstool_json(repo.text(path)[0]):
                 out.add(path)
     return out
+
+
+def _inside(repo: Repo, rel: str) -> bool:
+    """A relative path that stays in the checkout, symlinks resolved."""
+    if not rel or PurePosixPath(rel).is_absolute() or ".." in PurePosixPath(rel).parts:
+        return False
+    root = repo.root.resolve()
+    return (repo.root / rel).resolve().is_relative_to(root)
+
+
+def _is_record_text(rel: str, text: str | None) -> bool:
+    """Whether a file holds what docstool or the restructure workflow writes under that name."""
+    if text is None:
+        return False
+    if rel.endswith(".md"):
+        return True  # the plan's report, written beside it by the agent
+    if rel.endswith(".toml"):
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return False
+        return set(data) <= {"rewritten", "dropped", "github_loss"}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    receipts = set(data) == {"receipts"} and isinstance(data["receipts"], list)
+    log = {"status", "plan_sha256", "paths"} <= set(data)
+    return data.get("tool") == "docstool" or receipts or log
 
 
 def _is_docstool_json(text: str | None) -> bool:
@@ -4832,16 +4866,28 @@ def _prefix_maps_key(repo: Repo, rel: str, prefix: str, key_files: set[str]) -> 
     to_dot = rf"(?:replace|replaceAll|replace_all)\(\s*(?:{separator})\s*,\s*[\"']\.[\"']\s*\)"
     # calls that leave the text as it is; any other call (a trim, a slice) could change the key
     neutral = r"(?:to_string|to_owned|as_str|as_ref|into|clone|String)\(\s*\)"
+
+    def ends(offset: int) -> bool:
+        """The expression stops where the conversion does: no slice, index or further call after it."""
+        tail = re.match(r"[ \t]*(\S|\n|$)", text[offset:])
+        following = tail.group(1) if tail else ""
+        if following == "\n":
+            following = text[offset:].lstrip()[:1]
+            return following not in (".", "[", "?")
+        return following in ("", ")", ",", ";", "}", "]")
+
     converts = False
     for name in stripped:
         for chain in re.finditer(rf"\b{re.escape(name)}((?:\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))+)", text):
             calls = [c.strip() for c in re.findall(r"\.\s*(\w+\s*\((?:[^()]|\([^()]*\))*\))", chain.group(1))]
             known = all(re.fullmatch(f"{lowers}|{to_dot}|{neutral}", c) for c in calls)
-            if known and any(re.fullmatch(lowers, c) for c in calls) and any(re.fullmatch(to_dot, c) for c in calls):
+            if known and any(re.fullmatch(lowers, c) for c in calls) and any(re.fullmatch(to_dot, c) for c in calls) and ends(chain.end()):
                 converts = True
-        go = rf"strings\.ToLower\(\s*strings\.(?:Replace|ReplaceAll)\(\s*{re.escape(name)}\s*,\s*(?:{separator})\s*,\s*\"\.\""
-        go_inner = rf"strings\.(?:Replace|ReplaceAll)\(\s*strings\.ToLower\(\s*{re.escape(name)}\s*\)\s*,\s*(?:{separator})\s*,\s*\"\.\""
-        converts = converts or bool(re.search(go, text) or re.search(go_inner, text))
+        go = rf"strings\.ToLower\(\s*strings\.(?:Replace|ReplaceAll)\(\s*{re.escape(name)}\s*,\s*(?:{separator})\s*,\s*\"\.\"(?:\s*,\s*-1)?\s*\)\s*\)"
+        go_inner = (
+            rf"strings\.(?:Replace|ReplaceAll)\(\s*strings\.ToLower\(\s*{re.escape(name)}\s*\)\s*,\s*(?:{separator})\s*,\s*\"\.\"(?:\s*,\s*-1)?\s*\)"
+        )
+        converts = converts or any(ends(m.end()) for pattern in (go, go_inner) for m in re.finditer(pattern, text))
     module = str(PurePosixPath(rel).parent)
     tables = [f for f in key_files if str(PurePosixPath(f).parent) == module and len(_config_key_literals(repo.text(f)[0] or "")) >= 3]
     return bool(stripped) and converts and bool(tables)
@@ -5326,13 +5372,16 @@ def _check_command(
 # media types, CIDRs, product/version tokens (http/1.1) and npm scopes and aliases (@scope/pkg, @/x)
 NOT_A_PATH_RE = re.compile(
     r"^(?:[\w-]+\.)+[a-z]{2,}/|^[a-z0-9]+/(?:amd64|arm64|386|arm|armv\d|ppc64le|riscv64|s390x|x86_64|aarch64)$|\b0x[0-9a-fA-F]+\b"
-    r"|^(?:application|audio|font|image|message|model|multipart|text|video)/[\w.+-]+$"
     r"|^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}$|^[A-Za-z][\w-]*/\d+(?:\.\d+)*$|^@[\w.-]*/"
 )
 
 
+MEDIA_TYPE_RE = re.compile(r"^(?:application|audio|font|image|message|model|multipart|text|video)/[\w.+-]+$")
+
+
 def _check_paths(corpus: Corpus, scope: set[str], repo: Repo, add: Callable[[Finding], None]) -> None:
     basenames = {PurePosixPath(f).name for f in repo.files}
+    directories = {str(p) for f in repo.files for p in PurePosixPath(f).parents}
     top_level = {f.split("/", 1)[0] for f in repo.files}
     known = set(repo.files) | set(repo.all_dirs)
     for rel in sorted(scope):
@@ -5344,6 +5393,15 @@ def _check_paths(corpus: Corpus, scope: set[str], repo: Repo, add: Callable[[Fin
             target = _strip_dot_slash(span).rstrip("/")
             # a ./ prefix says the author meant a path: never take ./image/logo.png for a media type
             if _placeholder(target) or not target or (not span.startswith("./") and NOT_A_PATH_RE.search(target)):
+                continue
+            # image/png is a media type unless an image/ directory sits where the doc would mean it
+            top = target.split("/", 1)[0]
+            if (
+                not span.startswith("./")
+                and MEDIA_TYPE_RE.match(target)
+                and top not in directories
+                and normalize_path(base_dir, top) not in directories
+            ):
                 continue
             if repo.exists(target) or repo.exists(normalize_path(base_dir, target) or ""):
                 continue
@@ -6146,10 +6204,16 @@ def _plan_file(context: PlanContext, name: str) -> str:
     shared mappings.toml and review-receipts.json while no other plan can own them."""
     plan, repo, root = context.plan, context.repo, context.repo.root
     own, legacy = plan.own(MAPPINGS_NAME), plan.artifact(MAPPINGS_NAME)
+    # every plan load_plan would accept there, tracked or not and in any case of extension
+    directory = root / plan.directory
     siblings = sorted(
         rel
-        for rel in repo.files
-        if rel.endswith(".toml") and rel != plan.rel and str(PurePosixPath(rel).parent) == plan.directory and _is_plan_text(repo.text(rel)[0] or "")
+        for path in (directory.iterdir() if directory.is_dir() else [])
+        if path.name.lower().endswith(".toml")
+        and path.is_file()
+        and not path.is_symlink()
+        and (rel := str(PurePosixPath(plan.directory) / path.name) if plan.directory != "." else path.name) != plan.rel
+        and _is_plan_text(repo.text(rel)[0] or "")
     )
     # two plan names that map to one file (plan-2.toml and 2.toml) would share mappings and receipts
     clash = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == own]
@@ -6493,6 +6557,9 @@ def _validate_entries(context: PlanContext, couplings: list[dict[str, Any]]) -> 
         claim(path, "stub")
         if target not in moved.values() and target not in repo.file_set:
             error("plan-entry", f"stub {path}: target {target} is neither moved by the plan nor an existing file")
+    for entry in plan.entries("anchor"):
+        if not all(isinstance(entry.get(key), str) and entry.get(key) for key in ("file", "from", "to")):
+            error("plan-entry", "anchor: needs file, from and to (strings)")
     for entry in plan.entries("reference"):
         rel, number, old = str(entry.get("file", "")), entry.get("line"), entry.get("old")
         if needs_source(rel, "reference") and isinstance(number, int) and isinstance(old, str) and isinstance(entry.get("new"), str):
@@ -6567,7 +6634,13 @@ def _frozen_test(plan: Plan) -> Callable[[str], bool]:
 def _deletion_missing(corpus: Corpus, rel: str, deleted: frozenset[str] | set[str] = frozenset()) -> list[Block]:
     """The blocks of a doc that no other doc holds (as many times): empty when deleting it loses nothing."""
     doc = corpus.docs.get(rel)
-    if doc is None or not "\n".join(doc.lines).strip():
+    if doc is None:
+        # a file the Markdown parser does not read: empty, or a byte-identical copy the plan keeps
+        data = _bytes_of(corpus.repo.root, rel)
+        if data is None or not data.strip() or _byte_copies(corpus.repo, rel, data, deleted):
+            return []
+        return [Block("text", f"{rel}, not Markdown, with no identical copy elsewhere", 1, [])]
+    if not "\n".join(doc.lines).strip():
         return []
     if not doc.blocks:
         # text the block parser keeps nothing of (front matter, an HTML comment) cannot be proven elsewhere
@@ -6582,6 +6655,24 @@ def _deletion_missing(corpus: Corpus, rel: str, deleted: frozenset[str] | set[st
         else:
             missing.append(block)
     return missing
+
+
+def _bytes_of(root: Path, rel: str) -> bytes | None:
+    path = root / rel
+    return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+
+
+def _byte_copies(repo: Repo, rel: str, data: bytes, deleted: frozenset[str] | set[str]) -> list[str]:
+    """Other files the plan keeps that hold exactly these bytes."""
+    return [
+        other
+        for other in repo.files
+        if other != rel
+        and other not in deleted
+        and (path := repo.root / other).is_file()
+        and path.stat().st_size == len(data)
+        and _bytes_of(repo.root, other) == data
+    ]
 
 
 def _check_inbound(
@@ -6762,6 +6853,49 @@ def _check_directory_mentions(
 
 
 # --- apply: preflight -------------------------------------------------------------------------
+
+
+def _deletions_survive(context: PlanContext, tree: VirtualTree) -> None:
+    """Validate proved each deletion against the files as they are; a [[reference]] edit or a split
+    may change the copy it relied on, so prove it again against the files the plan leaves."""
+    corpus, repo = context.corpus, context.repo
+    deleted = {str(e["path"]) for e in context.plan.entries("delete")}
+    if not deleted:
+        return
+    gone = {rel for rel, data in tree.changed.items() if data is None}
+    markdown = (
+        ({*corpus.docs} | {rel for rel, data in tree.changed.items() if data is not None and rel.endswith(MARKDOWN_EXTENSIONS)}) - gone - deleted
+    )
+    counts: Counter[str] = Counter()
+    for rel in markdown:
+        doc = _parse_like_corpus(context, rel, tree.text(rel)) if rel in tree.changed else corpus.docs[rel]
+        counts.update(_block_hash(b) for b in doc.blocks)
+    for rel in sorted(deleted):
+        page = corpus.docs.get(rel)
+        if page is None:
+            data = tree.original.get(rel)
+            copies = _byte_copies(repo, rel, data, deleted) if data and data.strip() else []
+            # a copy may stay where it is or move with the plan
+            kept = any(tree.read(other) == data for other in copies) or any(d == data for r, d in tree.changed.items() if r not in deleted)
+            lost = bool(copies) and not kept
+            missing = [Block("text", f"{rel}, not Markdown", 1, [])] if lost else []
+        else:
+            left = Counter(counts)
+            missing = []
+            for block in page.blocks:
+                digest = _block_hash(block)
+                if left[digest] > 0:
+                    left[digest] -= 1
+                else:
+                    missing.append(block)
+        if missing:
+            shown = "; ".join(f"line {b.line} {b.type} {' '.join(b.text.split())[:60]!r}" for b in missing[:5])
+            context.error(
+                "plan-delete",
+                f"delete {rel}: after the plan's other edits, {len(missing)} blocks exist nowhere else: {shown}",
+                rel,
+                suggestion="keep the copy the deletion relies on unchanged, or archive the file instead",
+            )
 
 
 class VirtualTree:
@@ -7155,7 +7289,7 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
     # splits, on each source as the line edits above left it: a [[reference]] edit may add a line
     # or rename a heading, so bounds and anchors come from that text; inbound links name the
     # original headings, so those stay the keys
-    splits = []
+    splits: list[tuple[Any, ...]] = []
     split_status: dict[str, str] = {}
     gathered: dict[str, list[tuple[int, list[str], int, set[str]]]] = defaultdict(list)
     split_docs: dict[str, MarkdownDoc] = {}
@@ -7174,6 +7308,10 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
             context.error("plan-entry", f"split {source}: after the [[reference]] edits, heading {heading!r} no longer occurs exactly once", source)
             continue
         first, end, level = _section_bounds(doc, heading)
+        # validate compared the original sections; an edit to a heading's level can make two meet
+        if any(s[0] == source and first < s[4] and s[3] < end for s in splits):
+            context.error("plan-entry", f"split {source}: after the [[reference]] edits, heading {heading!r} overlaps another split section", source)
+            continue
         inside = [i for i, h in enumerate(doc.headings) if first < h.line <= end]
         splits.append((source, heading, target, first, end, level, {original.headings[i].gh_slug.lower() for i in inside}))
         gathered[target].append((first, doc.lines[first:end], level, set()))
@@ -7269,6 +7407,7 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
         tree.write(path, f"# {title}\n\nThis page moved to [{title}]({_relative(str(PurePosixPath(path).parent), target)}).\n".encode())
     for entry in plan.entries("delete"):
         tree.write(str(entry["path"]), None)
+    _deletions_survive(context, tree)
     if redirects and site.config:
         tree.write(site.config, _append_redirects(tree.text(site.config), site, redirects).encode())
     origin = {**{target: source for source, target in path_map.items()}, **{s[2]: s[0] for s in splits}}
@@ -8217,7 +8356,16 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
     """A mappings.toml skeleton: one entry per unmatched occurrence no existing entry covers yet."""
     baseline = context.baseline or []
     existing = _load_mappings(context)
-    taken = Counter(h for entry in existing if entry["kind"] != "github_loss" for h in entry.get("blocks", []))
+    # one budget for the missing and the misplaced occurrences, as verify spends it: each mention
+    # of a block covers one occurrence
+    covers = _ReceiptMatcher(
+        Counter(
+            ("dropped", h) if entry["kind"] == "dropped" else ("rewritten", h, str(entry.get("to", "")), str(entry.get("heading") or ""))
+            for entry in existing
+            if entry["kind"] in ("dropped", "rewritten")
+            for h in entry.get("blocks", [])
+        )
+    )
     ids = {str(entry.get("id")) for entry in existing}
     named = {key for entry in existing if entry["kind"] == "github_loss" for key in _github_loss_named(entry)}
     number = 0
@@ -8238,8 +8386,8 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
     entries = 0
     for position in context.unmatched:
         block = baseline[position]
-        if taken[block["hash"]] > 0:
-            taken[block["hash"]] -= 1
+        options = [k for k in covers.capacity if k[1] == block["hash"]]
+        if covers.add([(("missing", position), options)]):
             continue
         entries += 1
         out += [
@@ -8252,21 +8400,15 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
             'to = ""',
         ]
     # a block out of place is covered only by a rewritten entry that sends it where it now is
-    placed = Counter(
-        (h, str(entry.get("to", "")), str(entry.get("heading") or ""))
-        for entry in existing
-        if entry["kind"] == "rewritten"
-        for h in entry.get("blocks", [])
-    )
     for position, found in dict(context.misplaced).items():
         block = baseline[position]
         now_file, now_block, _ = context.current[found]
-        cover = next(
-            (k for k in placed if placed[k] > 0 and k[0] == block["hash"] and k[1] == now_file and (not k[2] or k[2] in now_block.heading_path)),
-            None,
-        )
-        if cover is not None:
-            placed[cover] -= 1
+        options = [
+            k
+            for k in covers.capacity
+            if k[0] == "rewritten" and k[1] == block["hash"] and k[2] == now_file and (not k[3] or k[3] in now_block.heading_path)
+        ]
+        if covers.add([(("placed", position), options)]):
             continue
         entries += 1
         out += [
@@ -8459,6 +8601,10 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
                 )
             )
     gave_up: list[str] = []
+    before_order = receipts_left.state()
+    # each group the receipts might excuse: (members, indexes, required, hashes, options, capacity)
+    searchable: list[tuple[Any, ...]] = []
+    failures: list[tuple[str, tuple[str, ...], str, list[tuple[int, int]], list[int], bool]] = []
     for (file, path, kind, _depth), members in sorted(groups.items()):
         indexes = [found for found, _ in members]
         if indexes == sorted(indexes):
@@ -8491,8 +8637,28 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             for index, (_, position) in enumerate(members)
             if chain is not None and index not in chain
         ]
+        if chain is not None:
+            searchable.append((members, indexes, [not o for o in options], hashes, options, capacity))
         if chain is not None and receipts_left.add(omitted):
             continue
+        failures.append((file, path, kind, members, indexes, chain is not None))
+    if any(failure[5] for failure in failures):
+        # the rows one group left out may spend a receipt a later group needed, while other rows
+        # of the first group would have fit other receipts: try the choices of every group together
+        greedy = receipts_left.state()
+        receipts_left.restore(before_order)
+        try:
+            solved: bool | None = _order_receipts(receipts_left, searchable)
+        except _SearchLimitError as error:
+            solved = None
+            gave_up.append(f"receipts across {len(searchable)} reordered lists and tables: {error}")
+        if solved:
+            failures = [f for f in failures if not f[5]]
+        else:
+            receipts_left.restore(greedy)
+            if solved is None:
+                failures = [f for f in failures if not f[5]]  # neither proven nor disproven: partial coverage
+    for file, path, kind, members, indexes, _ in failures:
         kept = _increasing_run(indexes)
         context.misplaced += [(position, found) for index, (found, position) in enumerate(members) if index not in kept]
         report.add(
@@ -8660,30 +8826,111 @@ class _ReceiptMatcher:
         self.at[row] = key
         self.holders[key].append(row)
 
-    def _augment(self, row: tuple[Any, ...], seen: set[tuple[Any, ...]]) -> bool:
+    def _edges(self, row: tuple[Any, ...], seen: set[tuple[Any, ...]]) -> Iterator[tuple[tuple[Any, ...], tuple[Any, ...] | None]]:
+        """(receipt, None) for a free receipt of the row, else (receipt, its holder) to move on."""
         for key in self.options[row]:
             if key in seen:
                 continue
             seen.add(key)
             if len(self.holders[key]) < self.capacity[key]:
-                self._assign(row, key)
-                return True
+                yield key, None
+                return
             for other in list(self.holders[key]):
-                if self._augment(other, seen):
-                    self._assign(row, key)
-                    return True
+                yield key, other
+
+    def _augment(self, row: tuple[Any, ...]) -> bool:
+        """An augmenting path, searched with an explicit stack (thousands of identical rows would
+        pass Python's recursion limit)."""
+        seen: set[tuple[Any, ...]] = set()
+        stack = [(row, self._edges(row, seen))]
+        via: list[tuple[Any, ...]] = []  # via[i]: the receipt stack[i]'s row takes from stack[i + 1]'s
+        while stack:
+            current, edges = stack[-1]
+            step = next(edges, None)
+            if step is None:
+                stack.pop()
+                if via:
+                    via.pop()
+                continue
+            key, other = step
+            if other is None:
+                self._assign(current, key)
+                for (earlier, _), taken in zip(reversed(stack[:-1]), reversed(via), strict=True):
+                    self._assign(earlier, taken)
+                return True
+            via.append(key)
+            stack.append((other, self._edges(other, seen)))
         return False
+
+    def state(self) -> tuple[Any, ...]:
+        return dict(self.options), dict(self.at), {k: list(v) for k, v in self.holders.items()}
+
+    def restore(self, saved: tuple[Any, ...]) -> None:
+        self.options, self.at = dict(saved[0]), dict(saved[1])
+        self.holders = defaultdict(list, {k: list(v) for k, v in saved[2].items()})
 
     def add(self, rows: list[tuple[tuple[Any, ...], list[tuple[Any, ...]]]]) -> bool:
         """Match every row, or none of them (the matching stays as it was)."""
-        saved = (dict(self.options), dict(self.at), {k: list(v) for k, v in self.holders.items()})
+        saved = self.state()
         for row, options in rows:
             self.options[row] = options
-            if not self._augment(row, set()):
-                self.options, self.at = saved[0], saved[1]
-                self.holders = defaultdict(list, saved[2])
+            if not self._augment(row):
+                self.restore(saved)
                 return False
         return True
+
+
+def _order_receipts(matcher: _ReceiptMatcher, groups: list[tuple[Any, ...]], limit: int = 50_000) -> bool:
+    """Whether every reordered group can leave out rows (the rest strictly increasing, every row no
+    mapping names kept) that the receipts excuse together; on True the matcher holds that choice.
+    Raises _SearchLimitError past limit steps, or for groups too large to search row by row."""
+    if len(groups) > 500 or any(len(g[1]) > 500 for g in groups):
+        raise _SearchLimitError("too many rows to search")
+    steps = 0
+
+    def tick() -> None:
+        nonlocal steps
+        steps += 1
+        if steps > limit:
+            raise _SearchLimitError(f"more than {limit} steps")
+
+    def choices(group: tuple[Any, ...]) -> Iterator[list[int]]:
+        _members, values, required, hashes, _options, capacity = group
+        left_out: list[int] = []
+        spent: Counter[str] = Counter()
+
+        def walk(index: int, last: int) -> Iterator[list[int]]:
+            tick()
+            if index == len(values):
+                yield list(left_out)
+                return
+            if values[index] > last:
+                yield from walk(index + 1, values[index])
+            digest = hashes[index]
+            if not required[index] and spent[digest] < capacity[digest]:
+                left_out.append(index)
+                spent[digest] += 1
+                yield from walk(index + 1, last)
+                left_out.pop()
+                spent[digest] -= 1
+
+        yield from walk(0, -1)
+
+    def solve(at: int) -> bool:
+        if at == len(groups):
+            return True
+        members, *_, options, _capacity = groups[at]
+        for left_out in choices(groups[at]):
+            saved = matcher.state()
+            rows = [(("order", members[i][1]), [("rewritten", *k) for k in options[i]]) for i in left_out]
+            tick()
+            if matcher.add(rows):
+                if solve(at + 1):
+                    return True
+                matcher.restore(saved)
+        return False
+
+    return solve(0)
 
 
 class _SearchLimitError(Exception):

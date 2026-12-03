@@ -28,7 +28,7 @@ Entries are arrays of tables. Paths are relative to the repository root.
 | `[[anchor]]` | `file`, `from`, `to` | Re-points links to `file#from` at `#to` |
 | `[[stub]]` | `path`, `target`, optional `title` | Writes a one-line "This page moved" page |
 | `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old`, exactly once on that line, in a file outside the docs; with `new` equal to `old` it records a citation that stays as written |
-| `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate |
+| `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate; every block must still exist in a file the plan keeps, after its other edits, and a file that is not Markdown needs a byte-identical copy |
 | `[[freeze]]` | `paths` | Must not change at all, link rewrites included; a trailing `/` covers a directory. For a path that must stay while its links are rewritten, use `[[keep]]` |
 | `[[keep]]` | `paths` | Stays as it is |
 | `[[decision]]` | `id`, `question`, `answer` | An open question; `plan validate` refuses while `answer` is empty |

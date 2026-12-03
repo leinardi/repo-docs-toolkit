@@ -155,8 +155,9 @@ Then do the agent work the plan cannot: merge the content of `merge` sources int
 (never remove a merged source by hand: archive each one through a follow-up plan, an `[[archive]]`
 entry with a status line that also adds its redirect). Archiving is the realistic end of a merge:
 a `[[delete]]` entry, even an approved one (G5), passes validate only when every block of the
-source exists word for word in another doc, and a merge almost always rewords or leaves out
-something. When validate refuses a delete it lists the blocks found nowhere else; tell the owner
+source exists word for word in another doc that the plan keeps, and still does after the plan's
+`[[reference]]` edits and splits; a file that is not Markdown goes only when it is empty or a
+byte-identical copy stays. A merge almost always rewords or leaves out something. When validate refuses a delete it lists the blocks found nowhere else; tell the owner
 and archive the file instead.
 Also rewrite the pages that need it, rename headings named by `anchor` entries, update the nav, and add
 anything the report promised. Record every block you reword or drop on purpose in
@@ -320,7 +321,7 @@ Entries are arrays of tables; paths are relative to the repository root:
 | `[[anchor]]` | `file`, `from`, `to` | Re-points links to `file#from` at `#to`; you rename the heading |
 | `[[stub]]` | `path`, `target`, optional `title` | Writes a one-line "This page moved" page |
 | `[[reference]]` | `file`, `line`, `old`, `new` | Replaces `old` (exactly once on that line) outside the docs: code, tests, CI (gate G10). With `new` equal to `old` it changes nothing and records that the citation stays as written, such as a record's text (G7) |
-| `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate (gate G5) |
+| `[[delete]]` | `path`, `approved = true`, `proof` | Deletes an empty file or an exact duplicate (gate G5), proven against the files the plan leaves |
 | `[[freeze]]` | `paths` | Must not change at all: validate refuses a plan that moves, deletes or edits it, link rewrites included; a trailing `/` covers a directory. When only the path must stay (a page code or a shipped app links to), use `keep`: the citation already stops a move |
 | `[[keep]]` | `paths` | Stays as it is; covers the file for the coverage rule |
 | `[[decision]]` | `id`, `question`, `answer` | An open question; validate refuses while `answer` is empty |
@@ -384,8 +385,10 @@ an empty `to` or `reason` cannot be approved.
 
 An `order-changed` finding clears when every list item or table row out of order is named by a
 reviewed mapping (the rest keep their order); each mapping's receipt excuses one block once, so a
-block it already accounts for as missing is not excused again as out of order. When a list or
-table is too large to settle, the `order` coverage row is `partial` and verify exits 3. A page whose title (its H1) was renamed keeps its
+block it already accounts for as missing is not excused again as out of order. Verify looks for
+one choice of excused rows across all reordered lists and tables that the receipts cover together.
+When a list or table, or that search, is too large to settle, the `order` coverage row is
+`partial` and verify exits 3. A page whose title (its H1) was renamed keeps its
 blocks in place: the title is not part of the heading path verify compares.
 
 A GitHub URL that a no-site restructure loses on purpose is accepted with a `[[github_loss]]` entry,
