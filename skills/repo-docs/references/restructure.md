@@ -40,7 +40,15 @@ A second plan in the same directory has mappings and receipts of its own, named 
 `mappings.toml` from before keeps reading it while no `plan.toml` or other plan sits beside it;
 otherwise `plan` stops and names the files to rename. So start a second plan's own mappings file
 (`mappings-2.toml`, empty at first) before its first `plan mappings`, `approve --mappings` or
-`verify`: the first plan's `mappings.toml` beside it is then never read for it.
+`verify`: the first plan's `mappings.toml` beside it is then never read for it. When you rename a
+mappings file, rename its receipts file with it; `plan` stops on a `review-receipts.json` left
+behind. A plan is a `.toml` file, and each receipt names the plan and the baseline it was reviewed
+for, so a receipt copied to another plan does not count.
+
+Inventory and `plan` skip these files when they look for citations of moved pages, because they
+name old paths on purpose. A JSON or TOML record is skipped only when its content is one (a file
+named `urls.json` that is not a URL baseline is scanned). `report.md` has no format to recognise,
+so it is skipped only in a directory named `internal/restructure/`; keep the plan there.
 
 `.staging/`, `.backups/` and `.apply-journal.json` exist only while an apply runs or after it was
 interrupted. The directory is internal: it must sit under an `exclude_docs` rule so it is never

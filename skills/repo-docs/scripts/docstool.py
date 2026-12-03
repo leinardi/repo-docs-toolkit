@@ -1892,10 +1892,15 @@ def plan_artifacts(repo: Repo) -> set[str]:
         candidates = [_own_name(rel, "mappings.toml"), _own_name(rel, "review-receipts.json"), str(directory / "apply-log.json")]
         if str(directory) != ".":
             # a plan in its own directory owns the records named for it there; at the root these
-            # generic names (report.md) may be anyone's, so only what the plan declares is its own
-            candidates += [str(directory / name) for name in RESTRUCTURE_RECORDS]
-        # each only when its content is such a record: a live urls.json beside a plan is scanned
-        out.update(path for path in candidates if _is_record_text(path, repo.text(path)[0]))
+            # generic names may be anyone's, so only what the plan declares is its own
+            candidates += [str(directory / name) for name in RESTRUCTURE_RECORDS if not name.endswith(".md")]
+        if directory.parts[-2:] == ("internal", "restructure"):
+            # the report has no format to recognise: it is the plan's only where the workflow keeps
+            # its records, a directory drift reads as records too; anywhere else it is scanned
+            candidates.append(str(directory / "report.md"))
+        # each only inside the checkout and when its content is such a record: a live urls.json
+        # beside a plan is scanned
+        out.update(path for path in candidates if _inside(repo, path) and _is_record_text(path, repo.text(path)[0]))
         for key in ("blocks", "inventory"):
             # a declared baseline or inventory only when it is one: docstool's own JSON, inside the checkout
             path = meta.get(key)
@@ -1908,8 +1913,11 @@ def _inside(repo: Repo, rel: str) -> bool:
     """A relative path that stays in the checkout, symlinks resolved."""
     if not rel or PurePosixPath(rel).is_absolute() or ".." in PurePosixPath(rel).parts:
         return False
-    root = repo.root.resolve()
-    return (repo.root / rel).resolve().is_relative_to(root)
+    try:
+        root = repo.root.resolve()
+        return (repo.root / rel).resolve(strict=True).is_relative_to(root)
+    except (OSError, RuntimeError):
+        return False  # missing, or a symlink loop: not a record docstool can vouch for, so it is scanned
 
 
 def _is_record_text(rel: str, text: str | None) -> bool:
@@ -1932,7 +1940,8 @@ def _is_record_text(rel: str, text: str | None) -> bool:
         return False
     receipts = set(data) == {"receipts"} and isinstance(data["receipts"], list)
     log = {"status", "plan_sha256", "paths"} <= set(data)
-    return data.get("tool") == "docstool" or receipts or log
+    urls = data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
+    return data.get("tool") == "docstool" or receipts or log or urls
 
 
 def _is_docstool_json(text: str | None) -> bool:
@@ -4867,6 +4876,12 @@ def _prefix_maps_key(repo: Repo, rel: str, prefix: str, key_files: set[str]) -> 
     # calls that leave the text as it is; any other call (a trim, a slice) could change the key
     neutral = r"(?:to_string|to_owned|as_str|as_ref|into|clone|String)\(\s*\)"
 
+    def starts(offset: int) -> bool:
+        """The conversion is the whole value: a closure's body, an assignment's or a return's, not an
+        argument of format! or one side of a concatenation."""
+        before = text[max(0, offset - 80) : offset]
+        return bool(re.search(r"(?:\|\s*\w+\s*\|\s*\{?\s*|(?<![=!<>+\-*/])=\s*|:=\s*|\breturn\s+)$", before))
+
     def ends(offset: int) -> bool:
         """The expression stops where the conversion does: no slice, index or further call after it."""
         tail = re.match(r"[ \t]*(\S|\n|$)", text[offset:])
@@ -4881,13 +4896,19 @@ def _prefix_maps_key(repo: Repo, rel: str, prefix: str, key_files: set[str]) -> 
         for chain in re.finditer(rf"\b{re.escape(name)}((?:\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))+)", text):
             calls = [c.strip() for c in re.findall(r"\.\s*(\w+\s*\((?:[^()]|\([^()]*\))*\))", chain.group(1))]
             known = all(re.fullmatch(f"{lowers}|{to_dot}|{neutral}", c) for c in calls)
-            if known and any(re.fullmatch(lowers, c) for c in calls) and any(re.fullmatch(to_dot, c) for c in calls) and ends(chain.end()):
+            if (
+                known
+                and any(re.fullmatch(lowers, c) for c in calls)
+                and any(re.fullmatch(to_dot, c) for c in calls)
+                and starts(chain.start())
+                and ends(chain.end())
+            ):
                 converts = True
         go = rf"strings\.ToLower\(\s*strings\.(?:Replace|ReplaceAll)\(\s*{re.escape(name)}\s*,\s*(?:{separator})\s*,\s*\"\.\"(?:\s*,\s*-1)?\s*\)\s*\)"
         go_inner = (
             rf"strings\.(?:Replace|ReplaceAll)\(\s*strings\.ToLower\(\s*{re.escape(name)}\s*\)\s*,\s*(?:{separator})\s*,\s*\"\.\"(?:\s*,\s*-1)?\s*\)"
         )
-        converts = converts or any(ends(m.end()) for pattern in (go, go_inner) for m in re.finditer(pattern, text))
+        converts = converts or any(starts(m.start()) and ends(m.end()) for pattern in (go, go_inner) for m in re.finditer(pattern, text))
     module = str(PurePosixPath(rel).parent)
     tables = [f for f in key_files if str(PurePosixPath(f).parent) == module and len(_config_key_literals(repo.text(f)[0] or "")) >= 3]
     return bool(stripped) and converts and bool(tables)
@@ -6232,11 +6253,16 @@ def _plan_file(context: PlanContext, name: str) -> str:
                     f" {_own_name(owners[0], MAPPINGS_NAME)} for {owners[0]}"
                 )
         return own if name == MAPPINGS_NAME else plan.own(name)
+    receipts, own_receipts = plan.artifact(RECEIPTS_NAME), plan.own(RECEIPTS_NAME)
+    # the mappings moved to their own name but the receipts did not: they would be left for whichever
+    # plan next writes the shared name (unless a plan.toml beside it owns that name)
+    orphaned = (root / own).exists() and (root / receipts).exists() and not (root / own_receipts).exists()
+    if orphaned and not any(_own_name(s, MAPPINGS_NAME) == legacy for s in siblings):
+        raise UsageError(f"{own} exists but its receipts are still in {receipts}: rename {receipts} to {own_receipts} too")
     if (root / own).exists() or not (root / legacy).exists():
         return plan.own(name)
     others = siblings
     if others:
-        receipts, own_receipts = plan.artifact(RECEIPTS_NAME), plan.own(RECEIPTS_NAME)
         raise UsageError(
             f"{legacy} and {receipts} may belong to {plan.rel} or to {', '.join(others)}, which now share the directory."
             f" If they are {plan.rel}'s, rename them to {own} and {own_receipts};"
@@ -6262,6 +6288,9 @@ def _paths_of(entry: dict[str, Any], key: str) -> list[str]:
 
 
 def load_plan(repo: Repo, rel: str) -> Plan:
+    if not rel.lower().endswith(".toml"):
+        # its mappings and receipts are named after its stem, which a plan-2.txt would share with plan-2.toml
+        raise UsageError(f"{rel}: a plan is a .toml file")
     text, status = repo.text(rel)
     if text is None:
         raise UsageError(f"{rel}: {status}")
@@ -6292,6 +6321,7 @@ class PlanContext:
         self.github_lost: list[tuple[str, bool, list[str]]] = []  # (path, whole page, anchors)
         # found but out of place: (baseline position, current index), context-lost and order-changed
         self.misplaced: list[tuple[int, int]] = []
+        self.order_claims: list[tuple[tuple[Any, ...], list[tuple[Any, ...]]]] = []  # rows verify excused as reordered
         self.current: list[tuple[str, Block, str]] = []  # (file, block, hash) of the docs now
         # plan rebase: the hashes artifacts will have once written, so a dry run validates them unwritten
         self.pending: dict[str, str] = {}
@@ -7407,9 +7437,9 @@ def preflight(context: PlanContext) -> tuple[list[dict[str, Any]], list[tuple[st
         tree.write(path, f"# {title}\n\nThis page moved to [{title}]({_relative(str(PurePosixPath(path).parent), target)}).\n".encode())
     for entry in plan.entries("delete"):
         tree.write(str(entry["path"]), None)
-    _deletions_survive(context, tree)
     if redirects and site.config:
         tree.write(site.config, _append_redirects(tree.text(site.config), site, redirects).encode())
+    _deletions_survive(context, tree)  # after every write, the site config's redirects included
     origin = {**{target: source for source, target in path_map.items()}, **{s[2]: s[0] for s in splits}}
     references = {str(e["file"]) for e in plan.entries("reference")}
     warnings = _wrap_warnings(tree, lint_wrap, origin, references, wrap_width)
@@ -8244,6 +8274,8 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
         receipts.append(
             {
                 "id": entry["id"],
+                "plan": context.plan.rel,
+                "baseline_sha256": _baseline_digest(baseline),
                 "entry_sha256": _entry_digest(entry),
                 "baseline": entry.get("blocks", []),
                 "destination": destination,
@@ -8384,6 +8416,9 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
     if not args.urls:
         out.append("# GitHub URLs were not compared: pass --urls to include them.")
     entries = 0
+    # the reordered rows verify excused already hold their receipts
+    for row, options in context.order_claims:
+        covers.add([(row, options)])
     for position in context.unmatched:
         block = baseline[position]
         options = [k for k in covers.capacity if k[1] == block["hash"]]
@@ -8482,6 +8517,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
     for index, (_rel, _block, digest) in enumerate(current):
         occurrences[digest].append(index)
     receipts = {r["id"]: r for r in (_read_json(context.repo.root / _plan_file(context, RECEIPTS_NAME)) or {}).get("receipts", [])}
+    baseline_digest = _baseline_digest(baseline)
     excused: Counter[str] = Counter()
     dropped_left: Counter[str] = Counter()  # of excused, the mentions by reviewed dropped mappings
     # (hash, destination file, heading) of each block a reviewed rewritten mapping names, once per mention
@@ -8505,7 +8541,11 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             )
             continue
         valid = (
-            receipt.get("entry_sha256") == _entry_digest(entry)
+            # a receipt names the plan and the whole baseline it was reviewed for (receipts written
+            # before these fields carry neither)
+            receipt.get("plan", context.plan.rel) == context.plan.rel
+            and receipt.get("baseline_sha256", baseline_digest) == baseline_digest
+            and receipt.get("entry_sha256") == _entry_digest(entry)
             and receipt.get("baseline") == entry.get("blocks", [])
             and all(any(b["hash"] == h for b in baseline) for h in entry.get("blocks", []))
             and receipt.get("destination") == _destination_hashes(corpus, entry)
@@ -8658,6 +8698,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             receipts_left.restore(greedy)
             if solved is None:
                 failures = [f for f in failures if not f[5]]  # neither proven nor disproven: partial coverage
+    context.order_claims = [(row, receipts_left.options[row]) for row in receipts_left.at if row[0] == "order"]
     for file, path, kind, members, indexes, _ in failures:
         kept = _increasing_run(indexes)
         context.misplaced += [(position, found) for index, (found, position) in enumerate(members) if index not in kept]
@@ -8810,6 +8851,10 @@ def _title_lookups(context: PlanContext) -> tuple[Callable[[str], str | None], C
     return old, lambda rel: title(context.corpus.docs.get(rel))
 
 
+def _baseline_digest(baseline: list[dict[str, Any]]) -> str:
+    return hashlib.sha256("\n".join(str(b["hash"]) for b in baseline).encode()).hexdigest()
+
+
 class _ReceiptMatcher:
     """Receipts matched to the occurrences they excuse, each receipt once: a bipartite matching with
     capacities, so a later occurrence can move an earlier one to another receipt that fits it."""
@@ -8884,7 +8929,8 @@ def _order_receipts(matcher: _ReceiptMatcher, groups: list[tuple[Any, ...]], lim
     """Whether every reordered group can leave out rows (the rest strictly increasing, every row no
     mapping names kept) that the receipts excuse together; on True the matcher holds that choice.
     Raises _SearchLimitError past limit steps, or for groups too large to search row by row."""
-    if len(groups) > 500 or any(len(g[1]) > 500 for g in groups):
+    # one solve frame per group and one walk frame per row: well inside the interpreter's 1,000
+    if len(groups) > 200 or any(len(g[1]) > 200 for g in groups):
         raise _SearchLimitError("too many rows to search")
     steps = 0
 

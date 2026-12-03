@@ -766,9 +766,12 @@ def test_an_explicit_relative_path_is_never_a_media_type(tmp_path: Path) -> None
 
 
 def test_a_media_type_is_not_a_path_without_its_directory(tmp_path: Path) -> None:
-    repo = repo_with(tmp_path, {"docs/notes.md": "# Notes\n\nServe it as `image/png` or `application/vnd.api+json`.\n"})
+    text = "# Notes\n\nServe it as `image/png` or `application/vnd.api+json`, from `./image/logo.png`.\n"
+    repo = repo_with(tmp_path, {"docs/notes.md": text})
     _, report = docstool_json(repo, "drift", "--paths")
-    assert [f for f in report["findings"] if f["check"] == "path-missing"] == []
+    found = {f["message"].split(":")[0] for f in report["findings"] if f["check"] == "path-missing"}
+    # with no image/ directory anywhere, only the explicit ./ path is checked
+    assert found == {"./image/logo.png"}
 
 
 def test_wrap_warnings_survive_inserted_lines(tmp_path: Path) -> None:
@@ -863,6 +866,8 @@ def test_a_declared_baseline_outside_the_checkout_is_not_read(tmp_path: Path) ->
         'rest.to_lowercase().replace(NESTING, ".")[..8].to_string()',
         # a call the chain cannot read to its end may change the key
         'rest.to_lowercase().replace(NESTING, ".").trim_end_matches(suffix_for(mode())).to_string()',
+        # the conversion is only part of the key the loader returns
+        'format!("prefix.{}", rest.to_lowercase().replace(NESTING, "."))',
     ],
 )
 def test_derived_env_vars_need_the_whole_key_expression(tmp_path: Path, conversion: str) -> None:
@@ -971,3 +976,114 @@ def test_a_long_receipt_chain_does_not_recurse() -> None:
         assert matcher.add([(("row", j), [("k", j), ("k", j + 1)])])
     # every receipt but the last is taken: the new row moves all of them along by one
     assert matcher.add([(("new",), [("k", 0)])])
+
+
+# --- third review of PR 20 ------------------------------------------------------------------------
+
+
+def test_a_record_candidate_outside_the_checkout_is_not_read(tmp_path: Path) -> None:
+    module = load_module("docstool_record_symlink", DOCSTOOL)
+    repo = repo_with(tmp_path / "r", {f"{ART}/plan.toml": PLAN_META})
+    (tmp_path / "outside.json").write_text('{"tool": "docstool"}', encoding="utf-8")
+    (repo / ART / "blocks.json").symlink_to(tmp_path / "outside.json")
+    assert f"{ART}/blocks.json" not in module.plan_artifacts(module.Repo(repo))
+
+
+def test_a_symlink_loop_is_not_inside(tmp_path: Path) -> None:
+    module = load_module("docstool_symlink_loop", DOCSTOOL)
+    repo = repo_with(tmp_path, {"docs/index.md": "# Home\n"})
+    (repo / "a.json").symlink_to(repo / "b.json")
+    (repo / "b.json").symlink_to(repo / "a.json")
+    assert not module._inside(module.Repo(repo), "a.json")
+
+
+def test_a_report_beside_a_plan_outside_the_records_is_scanned(tmp_path: Path) -> None:
+    module = load_module("docstool_live_report", DOCSTOOL)
+    files = {
+        "team/plan.toml": PLAN_META,
+        "team/report.md": "See [the guide](../docs/guide.md).\n",
+        f"{ART}/plan.toml": PLAN_META,
+        f"{ART}/report.md": "# Report\n",
+    }
+    repo = repo_with(tmp_path, files)
+    artifacts = module.plan_artifacts(module.Repo(repo))
+    assert "team/report.md" not in artifacts
+    assert f"{ART}/report.md" in artifacts
+
+
+def test_a_url_baseline_is_a_record(tmp_path: Path) -> None:
+    module = load_module("docstool_url_baseline", DOCSTOOL)
+    urls = json.dumps({"kind": "source", "routes": {"guide/": "docs/guide.md"}, "github": {}})
+    repo = repo_with(tmp_path, {f"{ART}/plan.toml": PLAN_META, f"{ART}/urls.json": urls})
+    assert f"{ART}/urls.json" in module.plan_artifacts(module.Repo(repo))
+
+
+def test_a_deletion_is_proved_after_the_redirects_are_written(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    config = (repo / "zensical.toml").read_text(encoding="utf-8")
+    (repo / "docs" / "old-config.txt").write_text(config, encoding="utf-8")
+    (repo / "docs" / "extra.md").write_text("# Extra\n\nText.\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "copy")
+    entries: dict[str, list[dict[str, Any]]] = {
+        "move": [{"from": "docs/extra.md", "to": "docs/more.md"}],
+        "delete": [{"path": "docs/old-config.txt", "approved": True, "proof": "a copy of zensical.toml"}],
+        **KEEP,
+    }
+    write_plan(repo, entries, ["docs/extra.md", "docs/old-config.txt"])
+    code, report = docstool_json(repo, "plan", "validate")
+    assert code == 1
+    assert any(f["check"] == "plan-delete" and "after the plan's other edits" in f["message"] for f in report["findings"]), [
+        (f["check"], f["message"]) for f in report["findings"]
+    ]
+
+
+def test_the_skeleton_leaves_receipts_verify_spent_on_a_reorder(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/p.md": "# P\n\n## L1\n\n- x\n- y\n\n## L2\n\n- x\n- z\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / "docs" / "p.md").write_text("# P\n\n## L1\n\n- y\n- x\n\n## L2\n\n- z\n- x\n", encoding="utf-8")
+    approved(repo, [("x", "docs/p.md", None)])
+    code, report = docstool_json(repo, "plan", "verify")
+    assert code == 1
+    assert [f["check"] for f in report["findings"]].count("order-changed") == 1
+    skeleton = tomllib.loads(run_script(DOCSTOOL, "plan", "mappings", "--root", str(repo)).stdout)
+    assert len(skeleton.get("rewritten", [])) == 1
+
+
+def test_the_order_search_refuses_what_it_cannot_search_safely() -> None:
+    module = load_module("docstool_order_bounds", DOCSTOOL)
+    group: tuple[Any, ...] = ([(0, 0)], [0], [False], ["h"], [[]], __import__("collections").Counter())
+    with pytest.raises(module._SearchLimitError):
+        module._order_receipts(module._ReceiptMatcher(__import__("collections").Counter()), [group] * 201)
+
+
+def test_a_receipt_from_another_plan_is_invalid(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/b.md": "# B\n\n- same\n- other\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / "docs" / "b.md").write_text("# B\n\n- other\n- same\n", encoding="utf-8")
+    approved(repo, [("same", "docs/b.md", None)])
+    for name, other in (("plan.toml", "plan-2.toml"), ("mappings.toml", "mappings-2.toml"), ("review-receipts.json", "review-receipts-2.json")):
+        (repo / ART / name).rename(repo / ART / other)
+    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    assert code == 1
+    assert "receipt-invalid" in checks(report)
+
+
+def test_a_plan_must_be_a_toml_file(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.txt")
+    result = run_script(DOCSTOOL, "plan", "validate", "--plan", f"{ART}/plan-2.txt", "--root", str(repo))
+    assert result.returncode == 2
+    assert "a plan is a .toml file" in result.stderr
+
+
+def test_receipts_left_behind_by_a_moved_mappings_file_are_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
+    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
+    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
+    (repo / ART / "review-receipts.json").write_text('{"receipts": []}', encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+    assert result.returncode == 2, result.stdout
+    assert "rename" in result.stderr

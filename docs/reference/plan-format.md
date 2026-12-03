@@ -91,7 +91,9 @@ A plan with another file name has mappings and receipts of its own next to it: `
 `mappings-2.toml` and writes `review-receipts-2.json`; any other name, such as `archive.toml`,
 gets `mappings-archive.toml`. A plan with another name keeps reading a `mappings.toml` from before
 only while no other plan sits beside it; otherwise `plan` stops and names the files to rename.
-Creating the plan's own mappings file, empty at first, ends that fallback.
+Creating the plan's own mappings file, empty at first, ends that fallback; rename the receipts file
+with it, because `plan` stops on a `review-receipts.json` left behind. A plan must have a `.toml`
+extension. Each receipt names the plan and the block baseline it was reviewed for.
 
 A `[[github_loss]]` entry accepts a GitHub URL that a restructure of a repository with no site loses
 on purpose. `page = true` accepts a path that no longer exists; for a page that still exists,
