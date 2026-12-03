@@ -77,6 +77,8 @@ Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 The JSON report lists, per file, the headings with their anchors, the links, front matter,
 generated regions and a lifecycle hint, then the couplings: places anywhere in the repository that
 cite a doc path, a heading or a section number, and which of them should freeze the path.
+Symlinks are not scanned; one that leaves the repository, dangles or loops makes the `symlinks`
+coverage row partial, and `inventory` exits 3.
 
 ## check
 

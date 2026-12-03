@@ -1882,7 +1882,7 @@ def plan_artifacts(repo: Repo) -> set[str]:
     else beside it is skipped (a pyproject.toml next to blocks.json is still scanned)."""
     out: set[str] = set()
     for rel in repo.files:
-        text = repo.text(rel)[0] if rel.endswith(".toml") else None
+        text = repo.text(rel)[0] if rel.lower().endswith(".toml") else None
         if text is None or not _is_plan_text(text):
             continue
         meta = tomllib.loads(text)["meta"]
@@ -1904,7 +1904,7 @@ def plan_artifacts(repo: Repo) -> set[str]:
         for key in ("blocks", "inventory"):
             # a declared baseline or inventory only when it is one: docstool's own JSON, inside the checkout
             path = meta.get(key)
-            if isinstance(path, str) and _inside(repo, path) and _is_docstool_json(repo.text(path)[0]):
+            if isinstance(path, str) and _inside(repo, path) and _is_declared_record(key, repo.text(path)[0]):
                 out.add(path)
     return out
 
@@ -1942,6 +1942,17 @@ def _is_record_text(rel: str, text: str | None) -> bool:
     log = {"status", "plan_sha256", "paths"} <= set(data)
     urls = data.get("kind") in ("source", "built") and isinstance(data.get("routes"), dict)  # check --save-baseline
     return data.get("tool") == "docstool" or receipts or log or urls
+
+
+def _is_declared_record(key: str, text: str | None) -> bool:
+    """What docstool writes for that role: a block baseline (inventory --blocks) or an inventory report."""
+    try:
+        data = json.loads(text or "")
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or data.get("tool") != "docstool":
+        return False
+    return isinstance(data.get("blocks"), list) if key == "blocks" else data.get("command") == "inventory"
 
 
 def _is_docstool_json(text: str | None) -> bool:
@@ -3079,7 +3090,8 @@ def cmd_inventory(args: argparse.Namespace, report: Report) -> list[str]:
     if args.blocks:
         _write_output(_root_path(args, args.blocks), blocks_json(corpus))
         report.data["blocks_written"] = str(args.blocks)
-    return ["config", "nav", "exclude_docs", "markdown", "couplings"]
+    # a symlink that leaves the checkout, dangles or loops hides whatever it points at
+    return ["config", "nav", "exclude_docs", "markdown", "couplings", "symlinks"]
 
 
 def slug_divergence(corpus: Corpus, couplings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -6221,6 +6233,21 @@ def _own_name(plan_rel: str, name: str) -> str:
 
 
 def _plan_file(context: PlanContext, name: str) -> str:
+    """The mappings or receipts file of this plan, never one that leads out of the checkout."""
+    rel = _plan_file_name(context, name)
+    if (context.repo.root / rel).exists() and not _inside(context.repo, rel):
+        raise UsageError(f"{rel} leads outside the repository (a symlink): refusing to read it")
+    return rel
+
+
+def _receipt_plans(path: Path) -> set[str]:
+    """The plans a receipts file names (receipts written before receipts named their plan name none)."""
+    data = _read_json(path)
+    receipts = data.get("receipts") if isinstance(data, dict) else None
+    return {str(r["plan"]) for r in receipts or [] if isinstance(r, dict) and r.get("plan")}
+
+
+def _plan_file_name(context: PlanContext, name: str) -> str:
     """The mappings or receipts file of this plan; a plan written before per-plan names keeps the
     shared mappings.toml and review-receipts.json while no other plan can own them."""
     plan, repo, root = context.plan, context.repo, context.repo.root
@@ -6255,9 +6282,11 @@ def _plan_file(context: PlanContext, name: str) -> str:
         return own if name == MAPPINGS_NAME else plan.own(name)
     receipts, own_receipts = plan.artifact(RECEIPTS_NAME), plan.own(RECEIPTS_NAME)
     # the mappings moved to their own name but the receipts did not: they would be left for whichever
-    # plan next writes the shared name (unless a plan.toml beside it owns that name)
+    # plan next writes the shared name, unless another plan beside it may own that name: plan.toml,
+    # or one without its own mappings yet (the ambiguity check names the files when that one loads)
     orphaned = (root / own).exists() and (root / receipts).exists() and not (root / own_receipts).exists()
-    if orphaned and not any(_own_name(s, MAPPINGS_NAME) == legacy for s in siblings):
+    owners = [s for s in siblings if _own_name(s, MAPPINGS_NAME) == legacy or not (root / _own_name(s, MAPPINGS_NAME)).exists()]
+    if orphaned and (not owners or plan.rel in _receipt_plans(root / receipts)):
         raise UsageError(f"{own} exists but its receipts are still in {receipts}: rename {receipts} to {own_receipts} too")
     if (root / own).exists() or not (root / legacy).exists():
         return plan.own(name)
@@ -8297,6 +8326,12 @@ def _approve_mappings(context: PlanContext, args: argparse.Namespace) -> None:
     if [f for f in context.report.findings if f.severity == "Blocking"]:
         return
     path = context.repo.root / _plan_file(context, RECEIPTS_NAME)
+    others = _receipt_plans(path) - {context.plan.rel}
+    if others:
+        # another plan's reviews sit in this file (its mappings moved without them): never overwrite them
+        raise UsageError(
+            f"{_plan_file(context, RECEIPTS_NAME)} holds receipts of {', '.join(sorted(others))}: rename it to that plan's receipts file first"
+        )
     _fsync_write(path.with_name(path.name + ".tmp"), _json_bytes({"receipts": receipts}))
     os.replace(path.with_name(path.name + ".tmp"), path)
     context.report.data["state"] = f"{len(receipts)} review receipts written"
@@ -8443,7 +8478,7 @@ def _mappings_scaffold(context: PlanContext, args: argparse.Namespace) -> str:
             for k in covers.capacity
             if k[0] == "rewritten" and k[1] == block["hash"] and k[2] == now_file and (not k[3] or k[3] in now_block.heading_path)
         ]
-        if covers.add([(("placed", position), options)]):
+        if covers.add([(("misplaced", position), options)]):
             continue
         entries += 1
         out += [
@@ -8523,8 +8558,6 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
     # (hash, destination file, heading) of each block a reviewed rewritten mapping names, once per mention
     reviewed: Counter[tuple[str, str, str]] = Counter()
     accepted: set[tuple[str, str]] = set()
-    # a block a reviewed rewritten mapping sends to another page sits where the owner agreed
-    relocated: dict[str, str] = {}
     for entry in _load_mappings(context):
         receipt = receipts.get(entry.get("id"))
         if receipt is None:
@@ -8571,8 +8604,6 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             dropped_left.update(entry.get("blocks", []))
         if entry["kind"] == "rewritten":
             reviewed.update((digest, str(entry.get("to", "")), str(entry.get("heading") or "")) for digest in entry.get("blocks", []))
-            for digest in entry.get("blocks", []):
-                relocated[digest] = str(entry.get("to", ""))
     receipts_left = _ReceiptMatcher(
         Counter({("dropped", h): n for h, n in dropped_left.items()}) + Counter({("rewritten", *k): n for k, n in reviewed.items()})
     )
@@ -8625,8 +8656,12 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         if (
             found is not None
             and _sensitive(block)
-            and relocated.get(block["hash"]) != current[found][0]
             and not _place_kept(context.plan, block, current[found][0], current[found][1].heading_path, titles)
+            # a reviewed mapping that sends it to this file (and heading, when it names one)
+            # excuses one occurrence, from the same budget as everything else
+            and not receipts_left.add(
+                [(("placed", position), _placing_options(reviewed, block["hash"], current[found][0], current[found][1].heading_path))]
+            )
         ):
             context.misplaced.append((position, found))
             report.add(
@@ -8655,11 +8690,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
         # (of identical rows, the ones out of order are the ones excused: the rest must form the
         # longest run in order that keeps every row no mapping names)
         options = [
-            [
-                k
-                for k in reviewed
-                if k[0] == baseline[position]["hash"] and k[1] == current[found][0] and (not k[2] or k[2] in current[found][1].heading_path)
-            ]
+            [(k[1], k[2], k[3]) for k in _placing_options(reviewed, baseline[position]["hash"], current[found][0], current[found][1].heading_path)]
             for found, position in members
         ]
         # each row a mapping may excuse spends one receipt of its hash: the run kept in order must
@@ -8698,7 +8729,7 @@ def _verify(context: PlanContext, args: argparse.Namespace) -> list[str]:
             receipts_left.restore(greedy)
             if solved is None:
                 failures = [f for f in failures if not f[5]]  # neither proven nor disproven: partial coverage
-    context.order_claims = [(row, receipts_left.options[row]) for row in receipts_left.at if row[0] == "order"]
+    context.order_claims = [(row, receipts_left.options[row]) for row in receipts_left.at if row[0] in ("order", "placed")]
     for file, path, kind, members, indexes, _ in failures:
         kept = _increasing_run(indexes)
         context.misplaced += [(position, found) for index, (found, position) in enumerate(members) if index not in kept]
@@ -8851,8 +8882,15 @@ def _title_lookups(context: PlanContext) -> tuple[Callable[[str], str | None], C
     return old, lambda rel: title(context.corpus.docs.get(rel))
 
 
+def _placing_options(reviewed: Counter[tuple[str, str, str]], digest: str, file: str, path: list[str]) -> list[tuple[str, ...]]:
+    """The receipts that excuse a block where it now is: a rewritten mapping that sends it to this
+    file, and to this heading when it names one."""
+    return [("rewritten", *k) for k in reviewed if k[0] == digest and k[1] == file and (not k[2] or k[2] in path)]
+
+
 def _baseline_digest(baseline: list[dict[str, Any]]) -> str:
-    return hashlib.sha256("\n".join(str(b["hash"]) for b in baseline).encode()).hexdigest()
+    # every field of every entry: a block that changed file or heading changes the digest too
+    return hashlib.sha256(json.dumps(baseline, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 class _ReceiptMatcher:
