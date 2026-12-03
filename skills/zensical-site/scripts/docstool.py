@@ -7807,6 +7807,7 @@ def run_transaction(root: Path, art: Path, ops: list[dict[str, Any]], digest: st
             "plan": plan,
             "log": log,
             "log_tmp": _temporary_name(root / log).relative_to(root).as_posix(),
+            "finalising": False,  # set before the completion log is written
             "plan_sha256": digest,
             "new_dirs": _new_dirs(root, [op["path"] for op in ops if op["post"] is not None]),
             "ops": [
@@ -8363,12 +8364,14 @@ def _recover(context: PlanContext, action: str) -> None:
         context.report.data["state"] = "nothing to recover: no journal"
         return
     usable = _check_journal(context, journal)
-    if not usable and (action == "resume" or journal.get("finalising")):
+    # a journal without the mark was written before docstool set it: it may have finalised
+    finalising = journal.get("finalising", True) is not False
+    if not usable and (action == "resume" or finalising):
         # resume must write the log; once finalising began, a completion log may exist that rollback
         # would leave behind
         raise UsageError(
             f"[meta] apply_log {journal['log']} now leads through a symlink: restore that path, then run plan {action}"
-            + ("" if journal.get("finalising") else " (or plan rollback, which does not need it)")
+            + ("" if finalising else " (or plan rollback, which does not need it)")
         )
     log = _read_json(root / journal["log"]) if usable else None
     owned = journal if usable else None  # the log paths are removed only when they are safe to touch

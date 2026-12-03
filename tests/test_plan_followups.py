@@ -1505,6 +1505,7 @@ def test_rollback_restores_files_when_the_log_path_became_a_symlink(tmp_path: Pa
         "plan": f"{ART}/plan.toml",
         "log": "logs/apply.json",
         "log_tmp": "logs/.0a1b2c3d4e5f.docstool-tmp",
+        "finalising": False,
         "plan_sha256": "x",
         "new_dirs": [],
         "ops": [entry],
@@ -1591,3 +1592,23 @@ def test_rollback_refuses_once_finalising_began_behind_a_symlink(tmp_path: Path)
     assert result.returncode == 2
     assert "now leads through a symlink: restore that path, then run plan rollback" in result.stderr
     assert (repo / ART / ".apply-journal.json").exists()
+
+
+def test_rollback_refuses_an_unmarked_journal_behind_a_symlink(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"apply_log": "logs/apply.json"})
+    # written before docstool marked finalisation: its completion log may already exist
+    journal = {
+        "plan": f"{ART}/plan.toml",
+        "log": "logs/apply.json",
+        "log_tmp": "logs/.apply.json.0a1b2c3d4e5f.docstool-tmp",
+        "plan_sha256": "x",
+        "new_dirs": [],
+        "ops": [],
+    }
+    (repo / ART / ".apply-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    (tmp_path / "outside").mkdir()
+    (repo / "logs").symlink_to(tmp_path / "outside")
+    result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
+    assert result.returncode == 2
+    assert "restore that path, then run plan rollback" in result.stderr
