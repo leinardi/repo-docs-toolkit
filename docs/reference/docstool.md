@@ -50,8 +50,10 @@ read-only git commands. It writes only:
 
 - the report file named by `--out`, and the block baseline named by `inventory --blocks`;
 - the URL baseline named by `check --save-baseline`;
-- the `[approval]` table of the plan (`plan approve`) and `review-receipts.json`
-  (`plan approve --mappings`);
+- the `[approval]` table of the plan (`plan approve`) and its review receipts
+  (`plan approve --mappings`): `review-receipts.json` for `plan.toml`, `review-receipts-2.json`
+  for `plan-2.toml`, `review-receipts-archive.json` for `archive.toml`, or the legacy
+  `review-receipts.json` while a plan with another name has no other plan beside it;
 - the files a plan declares, with its journal, staging directory and log under
   `docs/internal/restructure/` (`plan apply --write`, `plan resume`, `plan rollback`);
 - the plan's `[meta]` table, its block baseline and, when `[meta]` names one, its inventory file
@@ -75,6 +77,8 @@ Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 The JSON report lists, per file, the headings with their anchors, the links, front matter,
 generated regions and a lifecycle hint, then the couplings: places anywhere in the repository that
 cite a doc path, a heading or a section number, and which of them should freeze the path.
+Symlinks are not scanned; one that leaves the repository, dangles or loops makes the `symlinks`
+coverage row partial, and `inventory` exits 3.
 
 ## check
 
@@ -141,7 +145,7 @@ The actions, in the order a restructure uses them:
 | `apply` | Prints what would change; with `--write`, applies it as one journalled transaction that rolls back on failure |
 | `resume` | Finishes an interrupted apply |
 | `rollback` | Undoes an interrupted apply |
-| `mappings` | Prints a `mappings.toml` skeleton to stdout for what is still unaccounted for; it writes no file and refuses `--out` |
+| `mappings` | Prints a `mappings.toml` skeleton to stdout for what is still unaccounted for, out of its section or out of its order; it writes no file and refuses `--out` |
 | `verify` | Checks that every block of the baseline is accounted for, that every mapping has a valid receipt and, with `--urls`, that old URLs still resolve: site routes with `--built`, GitHub paths and anchors for a baseline with no site routes |
 | `rebase` | Moves an approved but unapplied plan onto a newer upstream commit when upstream changed the docs first: keeps every decision, recomputes `base_commit`, the block baseline, the inventory and the source hashes from `--onto`, validates the result and reports what upstream changed; with `--write`, writes them. The approval becomes stale, so the owner approves again |
 

@@ -835,7 +835,7 @@ def test_a_split_refuses_a_blank_or_non_string_status(tmp_path: Path, status: An
         ("## Old notes\nHistory text.\n", "# Old notes\n\n> **Status:** Old.\n\nHistory text.\n"),
         ("Old notes\n---\n\n```sh\n# install deps\n```\n", "Old notes\n---\n\n> **Status:** Old.\n\n```sh\n# install deps\n```\n"),
         ("Old notes\n---\n\nHistory text.\n", "Old notes\n---\n\n> **Status:** Old.\n\nHistory text.\n"),
-        (" ## Old notes\nHistory text.\n", " ## Old notes\n\n> **Status:** Old.\n\nHistory text.\n"),
+        (" ## Old notes\nHistory text.\n", " # Old notes\n\n> **Status:** Old.\n\nHistory text.\n"),
     ],
 )
 def test_a_split_status_sits_under_the_real_title(tmp_path: Path, section: str, expected: str) -> None:
