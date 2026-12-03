@@ -32,9 +32,27 @@ from typing import Any
 
 import pytest
 from conftest import DOCSTOOL, REPO_ROOT, docstool_json, git, load_module, make_repo, run_script
-from test_plan import ART, approve, write_plan
+from test_plan import ART, MESSY_PLAN, MESSY_SOURCES, approve, write_plan
 
-PLAN_META = '[meta]\nschema = 1\nbase_commit = "0000000"\n'
+PLAN_META = '[meta]\nschema = 2\nbase_commit = "0000000"\n'
+
+
+def plan_meta(directory: str = ART, **records: str) -> str:
+    """A schema 2 [meta] that declares every required record in directory, with these overrides."""
+
+    def at(name: str) -> str:
+        return f"{directory}/{name}" if directory != "." else name
+
+    fields = {
+        "blocks": at("blocks.json"),
+        "mappings": at("mappings.toml"),
+        "receipts": at("review-receipts.json"),
+        "apply_log": at("apply-log.json"),
+        **records,
+    }
+    return PLAN_META + "".join(f'{key} = "{value}"\n' for key, value in fields.items())
+
+
 KEEP: dict[str, list[dict[str, Any]]] = {"keep": [{"paths": ["docs/index.md", "docs/guide.md", "docs/reference.md", "docs/internal/"]}]}
 
 
@@ -163,54 +181,6 @@ def test_overlapping_splits_are_refused(tmp_path: Path) -> None:
 
 
 # --- each plan has its own mappings and receipts -------------------------------------------------
-
-
-def test_a_second_plan_reads_its_own_mappings(tmp_path: Path) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n\nText.\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    # plan 1 sits beside plan 2
-    (repo / ART / "plan-2.toml").write_text((repo / ART / "plan.toml").read_text(encoding="utf-8"), encoding="utf-8")
-    # the first plan's mappings name blocks of another baseline: plan 2 must not read them
-    (repo / ART / "mappings.toml").write_text('[[dropped]]\nid = "m1"\nblocks = ["0123456789abcdef"]\nproof = "x"\n', encoding="utf-8")
-    # the shared file may be either plan's: verify names the files, then plan 2's own (empty) one decides
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
-    assert result.returncode == 2
-    assert f"create an empty {ART}/mappings-2.toml" in result.stderr
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
-    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
-    assert code == 0, report["findings"]
-    module = load_module("docstool_own", DOCSTOOL)
-    names = {
-        rel: (module.Plan(rel, "", {}, ART).own("mappings.toml"), module.Plan(rel, "", {}, ART).own("review-receipts.json"))
-        for rel in (f"{ART}/plan.toml", f"{ART}/plan-2.toml", f"{ART}/archive.toml")
-    }
-    assert names == {
-        f"{ART}/plan.toml": (f"{ART}/mappings.toml", f"{ART}/review-receipts.json"),
-        f"{ART}/plan-2.toml": (f"{ART}/mappings-2.toml", f"{ART}/review-receipts-2.json"),
-        f"{ART}/archive.toml": (f"{ART}/mappings-archive.toml", f"{ART}/review-receipts-archive.json"),
-    }
-
-
-def test_a_plan_from_before_per_plan_names_keeps_its_mappings(tmp_path: Path) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n\nOld text.\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    (repo / ART / "plan.toml").rename(repo / ART / "archive.toml")
-    blocks = json.loads((repo / ART / "blocks.json").read_text(encoding="utf-8"))["blocks"]
-    (repo / "docs" / "page.md").write_text("# Page\n\nNew text.\n", encoding="utf-8")
-    old = next(b["hash"] for b in blocks if b["text"] == "Old text.")
-    (repo / ART / "mappings.toml").write_text(f'[[rewritten]]\nid = "m1"\nblocks = ["{old}"]\nto = "docs/page.md"\n', encoding="utf-8")
-    plan = f"{ART}/archive.toml"
-    assert docstool_json(repo, "plan", "approve", "--mappings", "--by", "Owner", "--plan", plan)[0] == 0
-    assert (repo / ART / "review-receipts.json").exists()
-    code, report = docstool_json(repo, "plan", "verify", "--plan", plan)
-    assert code == 0, report["findings"]
-    # with another plan beside it, plan.toml included, the shared files could be either's: name both
-    for other in ("cleanup.toml", "plan.toml"):
-        (repo / ART / other).write_text((repo / ART / "archive.toml").read_text(encoding="utf-8"), encoding="utf-8")
-        result = run_script(DOCSTOOL, "plan", "verify", "--plan", plan, "--root", str(repo))
-        assert result.returncode == 2
-        assert f"rename them to {ART}/mappings-archive.toml and {ART}/review-receipts-archive.json" in result.stderr
-        (repo / ART / other).unlink()
 
 
 # --- order changes, the mappings skeleton -----------------------------------------------------
@@ -603,22 +573,11 @@ def test_restructure_records_stay_records_without_their_baseline(tmp_path: Path)
     repo = repo_with(
         tmp_path,
         {
-            f"{ART}/plan.toml": PLAN_META,
+            f"{ART}/plan.toml": plan_meta(),
             f"{ART}/mappings.toml": '[[rewritten]]\nid = "m1"\nblocks = []\nto = "docs/gone.md"  # from docs/gone.md\n',
             "src/main.rs": "fn main() {}\n",
         },
     )
-    _, report = docstool_json(repo, "inventory")
-    assert [f for f in report["findings"] if f["check"] == "coupling-missing"] == []
-
-
-def test_a_later_plans_records_stay_records(tmp_path: Path) -> None:
-    files = {
-        f"{ART}/plan-2.toml": PLAN_META,
-        f"{ART}/mappings-2.toml": '[[rewritten]]\nid = "m1"\nblocks = []\nto = "docs/gone.md"  # from docs/gone.md\n',
-        "src/main.rs": "fn main() {}\n",
-    }
-    repo = repo_with(tmp_path, files)
     _, report = docstool_json(repo, "inventory")
     assert [f for f in report["findings"] if f["check"] == "coupling-missing"] == []
 
@@ -648,43 +607,12 @@ def test_the_version_is_the_plugin_version() -> None:
 # --- review of PR 20 ------------------------------------------------------------------------------
 
 
-def test_a_root_plan_does_not_hide_generic_names() -> None:
-    module = load_module("docstool_root_artifacts", DOCSTOOL)
-    repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
-    (repo / "plan.toml").write_text(PLAN_META, encoding="utf-8")
-    (repo / "report.md").write_text("# Report\n", encoding="utf-8")
-    (repo / ART).mkdir(parents=True, exist_ok=True)
-    (repo / ART / "plan.toml").write_text(PLAN_META, encoding="utf-8")
-    (repo / ART / "report.md").write_text("# Report\n", encoding="utf-8")
-    artifacts = module.plan_artifacts(module.Repo(repo))
-    assert "report.md" not in artifacts
-    assert f"{ART}/report.md" in artifacts
-
-
 def test_a_declared_inventory_that_is_not_one_is_scanned() -> None:
     module = load_module("docstool_meta_artifacts", DOCSTOOL)
     repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
-    (repo / "plan.toml").write_text(PLAN_META + 'inventory = "gen.py"\n', encoding="utf-8")
+    (repo / "plan.toml").write_text(plan_meta(".", inventory="gen.py"), encoding="utf-8")
     (repo / "gen.py").write_text("# docs/old.md\n", encoding="utf-8")
     assert "gen.py" not in module.plan_artifacts(module.Repo(repo))
-
-
-@pytest.mark.parametrize(("other", "message"), [("2.toml", "would share"), ("archive.toml", "may belong to")])
-def test_plans_that_could_share_files_are_refused(tmp_path: Path, other: str, message: str) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    if other == "2.toml":
-        (repo / ART / "plan-2.toml").write_text(plan, encoding="utf-8")
-        target = f"{ART}/plan-2.toml"
-    else:
-        target = f"{ART}/plan.toml"
-    (repo / ART / other).write_text(plan, encoding="utf-8")
-    (repo / ART / "mappings.toml").write_text("", encoding="utf-8")
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8") if other == "2.toml" else None
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", target, "--root", str(repo))
-    assert result.returncode == 2, result.stdout
-    assert message in result.stderr
 
 
 def test_a_directory_named_like_a_plan_is_not_a_plan(tmp_path: Path) -> None:
@@ -834,13 +762,17 @@ def test_a_missing_row_leaves_the_receipt_a_reorder_needs(tmp_path: Path) -> Non
 
 def test_the_apply_log_a_root_plan_writes_is_a_record(tmp_path: Path) -> None:
     log = json.dumps({"status": "completed", "plan_sha256": "x", "paths": {"docs/gone.md": {"pre": "a", "post": None}}})
-    repo = repo_with(tmp_path, {"plan-2.toml": PLAN_META, "apply-log.json": log, "src/main.rs": "fn main() {}\n"})
+    repo = repo_with(tmp_path, {"plan-2.toml": plan_meta("."), "apply-log.json": log, "src/main.rs": "fn main() {}\n"})
     _, report = docstool_json(repo, "inventory")
     assert [f for f in report["findings"] if f["check"] == "coupling-missing"] == []
 
 
 def test_a_live_file_named_like_a_record_beside_a_plan_is_scanned(tmp_path: Path) -> None:
-    files = {"docs/team/plan.toml": PLAN_META, "docs/team/urls.json": '{"links": ["docs/gone.md"]}\n', "docs/index.md": "# Home\n"}
+    files = {
+        "docs/team/plan.toml": plan_meta("docs/team", urls="docs/team/urls.json"),
+        "docs/team/urls.json": '{"links": ["docs/gone.md"]}\n',
+        "docs/index.md": "# Home\n",
+    }
     repo = repo_with(tmp_path, files)
     module = load_module("docstool_live_records", DOCSTOOL)
     artifacts = module.plan_artifacts(module.Repo(repo))
@@ -875,19 +807,6 @@ def test_derived_env_vars_need_the_whole_key_expression(tmp_path: Path, conversi
     fields = 'pub const FIELDS: &[&str] = &["server.listen", "log.level", "log.format"];\n'
     repo = repo_with(tmp_path, {"src/config/load.rs": loader, "src/config/fields.rs": fields, "docs/config.md": ENV_DOC})
     assert "APP_SERVER__LISTEN" in env_leads(repo)
-
-
-@pytest.mark.parametrize("twin", ["plan-2.TOML", "plan-2.toml"])
-def test_a_plan_sees_its_twin_in_any_case_or_untracked(tmp_path: Path, twin: str) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    (repo / ART / "plan.toml").rename(repo / ART / "2.toml")
-    (repo / ART / twin).write_text(plan, encoding="utf-8")
-    (repo / ".gitignore").write_text(f"{ART}/{twin}\n", encoding="utf-8")
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/2.toml", "--root", str(repo))
-    assert result.returncode == 2, result.stdout
-    assert "would share" in result.stderr
 
 
 def test_a_file_markdown_does_not_parse_is_not_empty_to_delete(tmp_path: Path) -> None:
@@ -983,7 +902,7 @@ def test_a_long_receipt_chain_does_not_recurse() -> None:
 
 def test_a_record_candidate_outside_the_checkout_is_not_read(tmp_path: Path) -> None:
     module = load_module("docstool_record_symlink", DOCSTOOL)
-    repo = repo_with(tmp_path / "r", {f"{ART}/plan.toml": PLAN_META})
+    repo = repo_with(tmp_path / "r", {f"{ART}/plan.toml": plan_meta()})
     (tmp_path / "outside.json").write_text('{"tool": "docstool"}', encoding="utf-8")
     (repo / ART / "blocks.json").symlink_to(tmp_path / "outside.json")
     assert f"{ART}/blocks.json" not in module.plan_artifacts(module.Repo(repo))
@@ -997,24 +916,10 @@ def test_a_symlink_loop_is_not_inside(tmp_path: Path) -> None:
     assert not module._inside(module.Repo(repo), "a.json")
 
 
-def test_a_report_beside_a_plan_outside_the_records_is_scanned(tmp_path: Path) -> None:
-    module = load_module("docstool_live_report", DOCSTOOL)
-    files = {
-        "team/plan.toml": PLAN_META,
-        "team/report.md": "See [the guide](../docs/guide.md).\n",
-        f"{ART}/plan.toml": PLAN_META,
-        f"{ART}/report.md": "# Report\n",
-    }
-    repo = repo_with(tmp_path, files)
-    artifacts = module.plan_artifacts(module.Repo(repo))
-    assert "team/report.md" not in artifacts
-    assert f"{ART}/report.md" in artifacts
-
-
 def test_a_url_baseline_is_a_record(tmp_path: Path) -> None:
     module = load_module("docstool_url_baseline", DOCSTOOL)
     urls = json.dumps({"kind": "source", "routes": {"guide/": "docs/guide.md"}, "github": {}})
-    repo = repo_with(tmp_path, {f"{ART}/plan.toml": PLAN_META, f"{ART}/urls.json": urls})
+    repo = repo_with(tmp_path, {f"{ART}/plan.toml": plan_meta(urls=f"{ART}/urls.json"), f"{ART}/urls.json": urls})
     assert f"{ART}/urls.json" in module.plan_artifacts(module.Repo(repo))
 
 
@@ -1064,6 +969,11 @@ def test_a_receipt_from_another_plan_is_invalid(tmp_path: Path) -> None:
     approved(repo, [("same", "docs/b.md", None)])
     for name, other in (("plan.toml", "plan-2.toml"), ("mappings.toml", "mappings-2.toml"), ("review-receipts.json", "review-receipts-2.json")):
         (repo / ART / name).rename(repo / ART / other)
+    plan = repo / ART / "plan-2.toml"
+    plan.write_text(
+        plan.read_text(encoding="utf-8").replace("mappings.toml", "mappings-2.toml").replace("review-receipts.json", "review-receipts-2.json"),
+        encoding="utf-8",
+    )
     code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
     assert code == 1
     assert "receipt-invalid" in checks(report)
@@ -1078,41 +988,13 @@ def test_a_plan_must_be_a_toml_file(tmp_path: Path) -> None:
     assert "a plan is a .toml file" in result.stderr
 
 
-def test_receipts_left_behind_by_a_moved_mappings_file_are_refused(tmp_path: Path) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
-    (repo / ART / "review-receipts.json").write_text('{"receipts": []}', encoding="utf-8")
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
-    assert result.returncode == 2, result.stdout
-    assert "rename" in result.stderr
-
-
 # --- fourth review of PR 20 -----------------------------------------------------------------------
 
 
 def test_a_plan_with_an_upper_case_extension_is_a_plan_artifact(tmp_path: Path) -> None:
     module = load_module("docstool_upper_toml", DOCSTOOL)
-    repo = repo_with(tmp_path, {f"{ART}/plan-2.TOML": PLAN_META + '\n[[move]]\nfrom = "docs/a.md"\nto = "docs/b.md"\n'})
+    repo = repo_with(tmp_path, {f"{ART}/plan-2.TOML": plan_meta() + '\n[[move]]\nfrom = "docs/a.md"\nto = "docs/b.md"\n'})
     assert f"{ART}/plan-2.TOML" in module.plan_artifacts(module.Repo(repo))
-
-
-def test_an_empty_mappings_file_for_a_new_plan_is_not_a_migration(tmp_path: Path) -> None:
-    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    # archive.toml still owns the shared files; plan-2.toml starts its own, as the error advises
-    (repo / ART / "plan.toml").rename(repo / ART / "archive.toml")
-    (repo / ART / "plan-2.toml").write_text(plan, encoding="utf-8")
-    (repo / ART / "mappings.toml").write_text("", encoding="utf-8")
-    (repo / ART / "review-receipts.json").write_text('{"receipts": []}', encoding="utf-8")
-    blocks = json.loads((repo / ART / "blocks.json").read_text(encoding="utf-8"))["blocks"]
-    (repo / ART / "mappings-2.toml").write_text(f'[[dropped]]\nid = "second"\nblocks = ["{blocks[0]["hash"]}"]\nproof = "x"\n', encoding="utf-8")
-    _, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
-    unreviewed = [f for f in report["findings"] if f["check"] == "mapping-unreviewed"]
-    # it reads its own mappings, not the shared ones
-    assert [(f["file"], "second" in f["message"]) for f in unreviewed] == [(f"{ART}/mappings-2.toml", True)], report["findings"]
 
 
 def test_a_receipt_is_bound_to_where_its_blocks_were(tmp_path: Path) -> None:
@@ -1156,7 +1038,7 @@ def test_a_symlink_inventory_cannot_follow_is_incomplete_coverage(tmp_path: Path
 def test_a_declared_baseline_must_have_the_shape_of_one() -> None:
     module = load_module("docstool_declared_shape", DOCSTOOL)
     repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
-    (repo / "plan.toml").write_text(PLAN_META + 'blocks = "live.json"\n', encoding="utf-8")
+    (repo / "plan.toml").write_text(plan_meta(".", blocks="live.json"), encoding="utf-8")
     (repo / "live.json").write_text('{"tool": "docstool", "links": ["docs/old.md"]}', encoding="utf-8")
     assert "live.json" not in module.plan_artifacts(module.Repo(repo))
 
@@ -1168,24 +1050,19 @@ def test_a_mappings_file_that_leads_outside_is_refused(tmp_path: Path) -> None:
     (repo / ART / "mappings.toml").symlink_to(tmp_path / "outside.toml")
     result = run_script(DOCSTOOL, "plan", "verify", "--root", str(repo))
     assert result.returncode == 2
-    assert "leads outside the repository" in result.stderr
+    assert f"[meta] mappings '{ART}/mappings.toml': {ART}/mappings.toml is a symlink" in result.stderr
 
 
 def test_receipts_of_another_plan_are_never_overwritten(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
     write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")
-    (repo / ART / "mappings-archive.toml").write_text("", encoding="utf-8")
+    # receipts that name another plan, here one that is gone, are never overwritten
     receipts = {"receipts": [{"id": "m1", "plan": f"{ART}/archive.toml"}]}
     (repo / ART / "review-receipts.json").write_text(json.dumps(receipts), encoding="utf-8")
     approve_mappings = run_script(DOCSTOOL, "plan", "approve", "--mappings", "--by", "Owner", "--root", str(repo))
     assert approve_mappings.returncode == 2
     assert f"holds receipts of {ART}/archive.toml" in approve_mappings.stderr
-    # and archive.toml itself is told to take them along
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
-    assert result.returncode == 2
-    assert "rename" in result.stderr
+    assert json.loads((repo / ART / "review-receipts.json").read_text(encoding="utf-8")) == receipts
 
 
 @pytest.mark.parametrize(
@@ -1196,7 +1073,7 @@ def test_receipts_of_another_plan_are_never_overwritten(tmp_path: Path) -> None:
     ],
 )
 def test_inventory_skips_only_a_real_apply_log(tmp_path: Path, log: str, reported: bool) -> None:
-    repo = repo_with(tmp_path, {"plan-2.toml": PLAN_META, "apply-log.json": log + "\n"})
+    repo = repo_with(tmp_path, {"plan-2.toml": plan_meta("."), "apply-log.json": log + "\n"})
     _, report = docstool_json(repo, "inventory")
     missing = [f for f in report["findings"] if f["check"] == "coupling-missing" and f["file"] == "apply-log.json"]
     assert bool(missing) is reported, report["findings"]
@@ -1214,32 +1091,9 @@ def test_a_fixed_name_record_must_have_its_shape() -> None:
     module = load_module("docstool_fixed_shape", DOCSTOOL)
     repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
     (repo / ART).mkdir(parents=True, exist_ok=True)
-    (repo / ART / "plan.toml").write_text(PLAN_META, encoding="utf-8")
+    (repo / ART / "plan.toml").write_text(plan_meta(), encoding="utf-8")
     (repo / ART / "blocks.json").write_text('{"tool": "docstool", "links": ["docs/old.md"]}', encoding="utf-8")
     assert f"{ART}/blocks.json" not in module.plan_artifacts(module.Repo(repo))
-
-
-def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = repo_with(tmp_path / "r", {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
-    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")  # a sibling that may own the shared files
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
-    secret = tmp_path / "secret.json"
-    secret.write_text(json.dumps({"receipts": [{"plan": f"{ART}/plan-2.toml"}]}), encoding="utf-8")
-    (repo / ART / "review-receipts.json").symlink_to(secret)
-    module = load_module("docstool_receipts_outside", DOCSTOOL)
-
-    def never(_path: Path) -> None:
-        raise AssertionError("the receipts file was read")
-
-    monkeypatch.setattr(module, "_read_json", never)
-    assert module._receipt_plans(module.Repo(repo), f"{ART}/review-receipts.json") == set()
-    # had the file been read, the plan it names would have been told to rename it
-    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
-    assert report["command"] == "plan"
-    assert code in (0, 1, 3), report
 
 
 # --- fifth review of PR 20 ------------------------------------------------------------------------
@@ -1248,10 +1102,13 @@ def test_shared_receipts_that_lead_outside_are_not_read(tmp_path: Path, monkeypa
 def test_a_declared_baseline_is_excluded_under_the_scan_spelling() -> None:
     module = load_module("docstool_declared_spelling", DOCSTOOL)
     repo = make_repo("clean", Path(__import__("tempfile").mkdtemp()))
-    (repo / "plan.toml").write_text(PLAN_META + 'blocks = "./snapshots/base.json"\n', encoding="utf-8")
+    (repo / "plan.toml").write_text(plan_meta(".", blocks="snapshots/base.json"), encoding="utf-8")
     (repo / "snapshots").mkdir()
     (repo / "snapshots" / "base.json").write_text('{"tool": "docstool", "blocks": []}', encoding="utf-8")
     assert "snapshots/base.json" in module.plan_artifacts(module.Repo(repo))
+    # a declaration is a normalised path: ./snapshots/base.json makes the plan unsound, so it hides nothing
+    (repo / "plan.toml").write_text(plan_meta(".", blocks="./snapshots/base.json"), encoding="utf-8")
+    assert "snapshots/base.json" not in module.plan_artifacts(module.Repo(repo))
 
 
 def test_a_malformed_receipts_file_is_a_usage_error(tmp_path: Path) -> None:
@@ -1260,7 +1117,7 @@ def test_a_malformed_receipts_file_is_a_usage_error(tmp_path: Path) -> None:
     (repo / ART / "review-receipts.json").write_text('{"receipts": 1}', encoding="utf-8")
     result = run_script(DOCSTOOL, "plan", "approve", "--mappings", "--by", "Owner", "--root", str(repo))
     assert result.returncode == 2
-    assert "not a receipts file" in result.stderr
+    assert "is not the receipts file plan approve --mappings writes" in result.stderr
 
 
 def test_one_receipt_covers_a_moved_warning_that_is_also_out_of_order(tmp_path: Path) -> None:
@@ -1284,28 +1141,253 @@ def test_a_symlink_to_a_file_the_scan_skips_is_incomplete_coverage(tmp_path: Pat
     assert "symlinks" in report["summary"]["incomplete"]
 
 
-def test_receipts_that_name_their_plan_decide_the_migration(tmp_path: Path) -> None:
+# --- schema 2: [meta] declares the plan's records ------------------------------------------------
+
+DOCS_KEPT: dict[str, list[dict[str, Any]]] = {"keep": [{"paths": ["docs/"]}]}
+
+
+def declare(plan: Path, **records: str | None) -> None:
+    """Point [meta] record keys of a plan at other files; None drops the key."""
+    lines = plan.read_text(encoding="utf-8").split("\n")
+    for key, value in records.items():
+        lines = [line for line in lines if not line.startswith(f"{key} = ")]
+        if value is not None:
+            lines.insert(lines.index("[meta]") + 1, f'{key} = "{value}"')
+    plan.write_text("\n".join(lines), encoding="utf-8")
+
+
+def plan_findings(repo: Path, plan: str) -> list[str]:
+    _, report = docstool_json(repo, "plan", "validate", "--plan", plan)
+    return [f["message"] for f in report["findings"] if f["check"] == "plan-schema"]
+
+
+def test_a_schema_1_plan_is_told_what_to_declare(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
+    write_plan(repo, DOCS_KEPT, meta={"schema": 1})
     (repo / ART / "plan.toml").rename(repo / ART / "plan-2.toml")
-    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")
-    (repo / ART / "mappings-2.toml").write_text("", encoding="utf-8")
-    (repo / ART / "mappings-archive.toml").write_text("", encoding="utf-8")
-    (repo / ART / "review-receipts.json").write_text(json.dumps({"receipts": [{"id": "m1", "plan": f"{ART}/archive.toml"}]}), encoding="utf-8")
-    _, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
-    assert report["command"] == "plan"
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
-    assert result.returncode == 2
-    assert "review-receipts-archive.json" in result.stderr
+    declare(repo / ART / "plan-2.toml", mappings=None, receipts=None, apply_log=None, report=None)
+    (repo / ART / "report.md").write_text("# Report\n", encoding="utf-8")
+    hint = (
+        f'schema = 2; mappings = "{ART}/mappings-2.toml"; receipts = "{ART}/review-receipts-2.json";'
+        f' apply_log = "{ART}/apply-log.json"; report = "{ART}/report.md"'
+    )
+    assert [m for m in plan_findings(repo, f"{ART}/plan-2.toml") if hint in m], plan_findings(repo, f"{ART}/plan-2.toml")
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+    assert result.returncode == 2, result.stdout
+    assert hint in result.stderr
 
 
-def test_plan_names_that_differ_only_in_case_are_refused(tmp_path: Path) -> None:
+def test_a_plan_declares_every_required_record(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
-    write_plan(repo, {"keep": [{"paths": ["docs/"]}]})
-    plan = (repo / ART / "plan.toml").read_text(encoding="utf-8")
-    (repo / ART / "archive.toml").write_text(plan, encoding="utf-8")
-    (repo / ART / "Archive.toml").write_text(plan, encoding="utf-8")
-    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/archive.toml", "--root", str(repo))
+    write_plan(repo, DOCS_KEPT)
+    assert plan_findings(repo, f"{ART}/plan.toml") == []
+    declare(repo / ART / "plan.toml", receipts=None)
+    assert plan_findings(repo, f"{ART}/plan.toml") == ["[meta] receipts must name the receipts file plan approve --mappings writes"]
+    result = run_script(DOCSTOOL, "plan", "approve", "--mappings", "--by", "Owner", "--root", str(repo))
     assert result.returncode == 2
-    assert "would share" in result.stderr
+    assert "[meta] receipts must name" in result.stderr
+
+
+@pytest.mark.parametrize("mappings", [f"{ART}/mappings.toml", f"{ART}/Mappings.toml"])
+def test_two_plans_never_share_their_own_records(tmp_path: Path, mappings: str) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    second = repo / ART / "plan-2.toml"
+    second.write_text((repo / ART / "plan.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    declare(second, mappings=mappings, receipts=f"{ART}/review-receipts-2.json", apply_log=f"{ART}/apply-log-2.json")
+    # untracked and ignored by nothing: the first plan is seen wherever it is
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+    assert result.returncode == 2, result.stdout
+    assert f"[meta] mappings {mappings} is also {ART}/plan.toml's mappings" in result.stderr
+
+
+def test_plans_in_sequence_may_share_a_baseline_and_a_report(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    second = repo / ART / "plan-2.toml"
+    second.write_text((repo / ART / "plan.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    declare(second, mappings=f"{ART}/mappings-2.toml", receipts=f"{ART}/review-receipts-2.json", apply_log=f"{ART}/apply-log-2.json")
+    (repo / ART / "mappings.toml").write_text('[[dropped]]\nid = "first"\nblocks = ["0123456789abcdef"]\nproof = "x"\n', encoding="utf-8")
+    code, report = docstool_json(repo, "plan", "verify", "--plan", f"{ART}/plan-2.toml")
+    # the first plan's mappings are not read: they name a block no baseline has
+    assert code == 0, report["findings"]
+
+
+def test_one_file_in_two_roles_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    declare(repo / ART / "plan.toml", apply_log=f"{ART}/review-receipts.json")
+    assert plan_findings(repo, f"{ART}/plan.toml") == [f"[meta] apply_log and [meta] receipts name one file, {ART}/review-receipts.json"]
+
+
+def test_a_record_that_holds_something_else_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n", "notes.json": '{"keep": true}\n'})
+    write_plan(repo, DOCS_KEPT)
+    declare(repo / ART / "plan.toml", apply_log="notes.json")
+    messages = plan_findings(repo, f"{ART}/plan.toml")
+    assert messages == ["[meta] apply_log notes.json is not the log plan apply --write writes: a plan never reads or overwrites another file"]
+
+
+def test_a_record_the_plan_changes_or_publishes_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n", "docs/old.md": "# Old\n"})
+    write_plan(repo, {"move": [{"from": "docs/old.md", "to": f"{ART}/old.md"}], **DOCS_KEPT}, ["docs/old.md"])
+    declare(repo / ART / "plan.toml", report="docs/page.md")
+    assert "[meta] report docs/page.md must sit in the plan's directory, and a plan at the repository root has none" in plan_findings(
+        repo, f"{ART}/plan.toml"
+    )
+    declare(repo / ART / "plan.toml", report=f"{ART}/old.md")
+    assert f"[meta] report {ART}/old.md is a file the plan itself moves or edits" in plan_findings(repo, f"{ART}/plan.toml")
+
+
+def test_the_apply_log_goes_where_the_plan_declares(tmp_path: Path) -> None:
+    repo = make_repo("messy-docs", tmp_path)
+    write_plan(repo, MESSY_PLAN, MESSY_SOURCES, meta={"apply_log": f"{ART}/logs/first.json"})
+    approve(repo)
+    code, report = docstool_json(repo, "plan", "apply", "--write")
+    assert code == 0, report["findings"]
+    log = json.loads((repo / ART / "logs" / "first.json").read_text(encoding="utf-8"))
+    assert log["status"] == "completed"
+    assert not (repo / ART / "apply-log.json").exists()
+    code, report = docstool_json(repo, "plan", "apply", "--write")
+    assert report["data"]["state"] == "already applied, nothing to do"
+    module = load_module("docstool_declared_log", DOCSTOOL)
+    assert f"{ART}/logs/first.json" in module.plan_artifacts(module.Repo(repo))
+
+
+def test_only_declared_records_are_skipped(tmp_path: Path) -> None:
+    mappings = '[[rewritten]]\nid = "m1"\nblocks = []\nto = "docs/gone.md"  # from docs/gone.md\n'
+    repo = repo_with(tmp_path, {f"{ART}/plan.toml": PLAN_META, f"{ART}/mappings.toml": mappings, "src/main.rs": "fn main() {}\n"})
+    _, report = docstool_json(repo, "inventory")
+    assert [f["file"] for f in report["findings"] if f["check"] == "coupling-missing"] == [f"{ART}/mappings.toml"]
+
+
+# --- review of the schema 2 redesign ---------------------------------------------------------------
+
+
+def second_plan(repo: Path) -> Path:
+    """plan-2.toml beside plan.toml, with records of its own."""
+    second = repo / ART / "plan-2.toml"
+    second.write_text((repo / ART / "plan.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    declare(second, mappings=f"{ART}/mappings-2.toml", receipts=f"{ART}/review-receipts-2.json", apply_log=f"{ART}/apply-log-2.json")
+    return second
+
+
+def journal_of(plan: str | None) -> str:
+    journal: dict[str, Any] = {"plan_sha256": "x", "new_dirs": [], "ops": []}
+    if plan is not None:
+        journal.update(plan=plan, log=f"{ART}/apply-log.json", log_tmp=f"{ART}/.apply-log.json.0a1b2c.docstool-tmp")
+    return json.dumps(journal)
+
+
+def test_recovery_refuses_the_journal_of_another_plan(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    second_plan(repo)
+    journal = repo / ART / ".apply-journal.json"
+    journal.write_text(journal_of(f"{ART}/plan.toml"), encoding="utf-8")
+    for action in ("resume", "rollback"):
+        result = run_script(DOCSTOOL, "plan", action, "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+        assert result.returncode == 2, result.stdout
+        assert f"is the interrupted apply of {ART}/plan.toml: run plan resume or plan rollback with --plan {ART}/plan.toml" in result.stderr
+    assert journal.read_text(encoding="utf-8") == journal_of(f"{ART}/plan.toml")
+    assert not (repo / ART / "apply-log-2.json").exists()
+    _, report = docstool_json(repo, "plan", "apply", "--write", "--plan", f"{ART}/plan-2.toml")
+    assert [f["message"] for f in report["findings"] if f["check"] == "plan-journal"] == [
+        f"{ART}/.apply-journal.json exists: an earlier apply of {ART}/plan.toml did not finish"
+    ]
+
+
+def test_recovery_refuses_a_journal_from_before_schema_2(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / ART / ".apply-journal.json").write_text(journal_of(None), encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "resume", "--root", str(repo))
+    assert result.returncode == 2
+    assert "written by a docstool from before schema 2 plans" in result.stderr
+    assert (repo / ART / ".apply-journal.json").exists()
+
+
+def test_recovery_refuses_a_journal_for_another_apply_log(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    (repo / ART / ".apply-journal.json").write_text(journal_of(f"{ART}/plan.toml"), encoding="utf-8")
+    declare(repo / ART / "plan.toml", apply_log=f"{ART}/other-log.json")
+    result = run_script(DOCSTOOL, "plan", "rollback", "--root", str(repo))
+    assert result.returncode == 2
+    assert f"writes the apply log {ART}/apply-log.json, but [meta] apply_log is {ART}/other-log.json" in result.stderr
+
+
+def test_apply_never_touches_a_tmp_file_beside_its_log(tmp_path: Path) -> None:
+    repo = make_repo("messy-docs", tmp_path)
+    write_plan(repo, MESSY_PLAN, MESSY_SOURCES, meta={"apply_log": f"{ART}/log.json"})
+    (repo / ART / "log.json.tmp").write_text("my notes\n", encoding="utf-8")
+    approve(repo)
+    code, report = docstool_json(repo, "plan", "apply", "--write")
+    assert code == 0, report["findings"]
+    assert (repo / ART / "log.json.tmp").read_text(encoding="utf-8") == "my notes\n"
+    assert json.loads((repo / ART / "log.json").read_text(encoding="utf-8"))["status"] == "completed"
+    assert not [p.name for p in (repo / ART).iterdir() if p.name.endswith(".docstool-tmp")]
+
+
+def test_an_unsound_plan_hides_no_live_file(tmp_path: Path) -> None:
+    module = load_module("docstool_unsound_hides", DOCSTOOL)
+    files = {
+        "docs/guide.md": "See [old](old.md).\n",
+        # incomplete: no mappings, receipts or apply log
+        "team/plan.toml": PLAN_META + 'report = "docs/guide.md"\n',
+        # complete, but its report is not beside it
+        f"{ART}/plan.toml": plan_meta(report="docs/guide.md"),
+    }
+    repo = repo_with(tmp_path, files)
+    artifacts = module.plan_artifacts(module.Repo(repo))
+    assert "docs/guide.md" not in artifacts
+    assert {"team/plan.toml", f"{ART}/plan.toml"} <= artifacts
+
+
+@pytest.mark.parametrize("name", [".apply-journal.json", ".apply-journal.json.tmp", ".staging/0", ".backups/log.json", ".log.json.1a2b.docstool-tmp"])
+def test_a_record_is_never_a_file_of_the_transaction(tmp_path: Path, name: str) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    declare(repo / ART / "plan.toml", apply_log=f"{ART}/{name}")
+    assert plan_findings(repo, f"{ART}/plan.toml") == [f"[meta] apply_log {ART}/{name} is a file of apply's own transaction"]
+
+
+def test_a_record_that_apply_would_rewrite_is_refused(tmp_path: Path) -> None:
+    repo = make_repo("messy-docs", tmp_path)
+    (repo / ART).mkdir(parents=True, exist_ok=True)
+    (repo / ART / "report.md").write_text("# Report\n\nThe [runbook](../../release.md) moves.\n", encoding="utf-8")
+    write_plan(repo, MESSY_PLAN, MESSY_SOURCES, meta={"report": f"{ART}/report.md"})
+    _, report = docstool_json(repo, "plan", "validate")
+    assert [f["message"] for f in report["findings"] if f["check"] == "plan-schema"] == [
+        f"apply would change [meta] report {ART}/report.md: a record is never rewritten"
+    ]
+
+
+def test_a_plan_git_ignores_is_refused(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT)
+    hidden = second_plan(repo)
+    declare(hidden, mappings=f"{ART}/mappings.toml")  # shares the visible plan's mappings
+    (repo / ".git" / "info" / "exclude").write_text(f"{ART}/plan-2.toml\n", encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "verify", "--plan", f"{ART}/plan-2.toml", "--root", str(repo))
+    assert result.returncode == 2
+    assert f"{ART}/plan-2.toml is ignored by git" in result.stderr
+
+
+def test_the_declared_url_baseline_drives_verify(tmp_path: Path) -> None:
+    repo = repo_with(tmp_path, {"docs/page.md": "# Page\n"})
+    write_plan(repo, DOCS_KEPT, meta={"urls": f"{ART}/urls.json"})
+
+    def url_row() -> str:
+        code, report = docstool_json(repo, "plan", "verify")
+        assert code in (0, 1, 3), report
+        return str(next(row["reason"] for row in report["coverage"] if row["input"] == "url_baseline"))
+
+    assert url_row() == f"not checked: [meta] urls {ART}/urls.json does not exist yet"
+    urls = {"kind": "source", "routes": {"page/": "docs/page.md"}, "github": {}}
+    (repo / ART / "urls.json").write_text(json.dumps(urls), encoding="utf-8")
+    assert url_row() == f"not checked: pass --built to compare the new site with [meta] urls {ART}/urls.json"
+    (repo / "other.json").write_text(json.dumps(urls), encoding="utf-8")
+    result = run_script(DOCSTOOL, "plan", "verify", "--urls", "other.json", "--root", str(repo))
+    assert result.returncode == 2
+    assert f"--urls other.json is not the URL baseline the plan declares ([meta] urls {ART}/urls.json)" in result.stderr

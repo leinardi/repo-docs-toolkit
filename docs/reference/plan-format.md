@@ -7,13 +7,28 @@ A restructure is driven by `docs/internal/restructure/plan.toml`. docstool reads
 
 | Key | Value |
 | --- | --- |
-| `schema` | `1` |
+| `schema` | `2` |
 | `base_commit` | The commit the plan was written against; `HEAD` must be it or descend from it |
 | `docs_dir` | The site's docs directory, usually `"docs"` |
 | `site_config` | `"zensical.toml"`, `"mkdocs.yml"`, or left out when there is no site |
 | `blocks` | The block baseline written by `docstool inventory --blocks` |
+| `mappings` | The mappings file (see Mappings); it may not exist yet |
+| `receipts` | The review receipts file `plan approve --mappings` writes |
+| `apply_log` | The log `plan apply --write` writes |
+| `report` | Optional: the restructure report, in Markdown |
+| `urls` | Optional: the URL baseline written by `docstool check --save-baseline` |
 | `inventory` | Optional: an inventory report (`inventory --format json --out`) kept with the plan |
 | `[meta.sources]` | `"path" = "<sha256>"` for every file the plan moves, splits, merges, deletes or edits, the site config and the blocks baseline |
+
+docstool reads and writes the records `[meta]` names and no others, and skips them when it looks
+for citations of moved pages, but only for a plan whose records all pass validation. Each record
+must hold what docstool writes for its role, and may not be a file the plan moves or edits, a file
+apply's link rewrites would change, or one of apply's own files (the journal, `.staging/`,
+`.backups/`). The report must be Markdown in the plan's own directory, never a published page. Two
+plans never share a mappings file, a receipts file or an apply log; they may share a baseline or a
+report. `plan verify` compares the declared `urls` baseline, and `--urls` may only repeat it. A
+plan git ignores is refused. A schema 1 plan, which found its records by name, is refused with the
+`[meta]` lines to add.
 
 ## Entries
 
@@ -56,9 +71,9 @@ and whether the decisions still match the approved ones. Without `--write` it is
 
 ## Mappings
 
-Blocks that the agent rewrites or drops after apply are accounted for in
-`docs/internal/restructure/mappings.toml`, separate from the plan, so editing a mapping never
-invalidates the approval:
+Blocks that the agent rewrites or drops after apply are accounted for in the file `[meta] mappings`
+names, usually `docs/internal/restructure/mappings.toml`, separate from the plan, so editing a
+mapping never invalidates the approval:
 
 ```toml
 [[rewritten]]
@@ -84,16 +99,10 @@ still unaccounted for, and one per block found out of its section or out of its 
 file, and an entry left with an empty `to` or `reason` cannot be approved.
 
 `docstool plan approve --mappings` prints each mapping's text for you to review and writes a
-receipt for it to `review-receipts.json`. Changing the mapping, its baseline blocks or its
-destination afterwards invalidates the receipt.
-
-A plan with another file name has mappings and receipts of its own next to it: `plan-2.toml` reads
-`mappings-2.toml` and writes `review-receipts-2.json`; any other name, such as `archive.toml`,
-gets `mappings-archive.toml`. A plan with another name keeps reading a `mappings.toml` from before
-only while no other plan sits beside it; otherwise `plan` stops and names the files to rename.
-Creating the plan's own mappings file, empty at first, ends that fallback; rename the receipts file
-with it, because `plan` stops on a `review-receipts.json` left behind. A plan must have a `.toml`
-extension. Each receipt names the plan and the block baseline it was reviewed for.
+receipt for it to the file `[meta] receipts` names. Changing the mapping, its baseline blocks or its
+destination afterwards invalidates the receipt. Each receipt names the plan and the block baseline
+it was reviewed for, and `approve --mappings` never overwrites receipts of another plan. A plan
+must have a `.toml` extension.
 
 A `[[github_loss]]` entry accepts a GitHub URL that a restructure of a repository with no site loses
 on purpose. `page = true` accepts a path that no longer exists; for a page that still exists,

@@ -50,12 +50,10 @@ read-only git commands. It writes only:
 
 - the report file named by `--out`, and the block baseline named by `inventory --blocks`;
 - the URL baseline named by `check --save-baseline`;
-- the `[approval]` table of the plan (`plan approve`) and its review receipts
-  (`plan approve --mappings`): `review-receipts.json` for `plan.toml`, `review-receipts-2.json`
-  for `plan-2.toml`, `review-receipts-archive.json` for `archive.toml`, or the legacy
-  `review-receipts.json` while a plan with another name has no other plan beside it;
-- the files a plan declares, with its journal, staging directory and log under
-  `docs/internal/restructure/` (`plan apply --write`, `plan resume`, `plan rollback`);
+- the `[approval]` table of the plan (`plan approve`) and the receipts file its `[meta] receipts`
+  names (`plan approve --mappings`);
+- the files a plan declares, the apply log its `[meta] apply_log` names, and its journal and
+  staging directory beside the plan (`plan apply --write`, `plan resume`, `plan rollback`);
 - the plan's `[meta]` table, its block baseline and, when `[meta]` names one, its inventory file
   (`plan rebase --write`);
 - the output directory of `site-build` and the stamp inside it.
@@ -131,7 +129,7 @@ Validate, approve, apply, resume, roll back, verify or rebase a restructure plan
 | `--onto` | `REF` |  | rebase: the fetched upstream ref (under `refs/remotes/`) that `HEAD` is checked out at |
 | `--by` | `NAME` |  | approve: who approves (gate G9) |
 | `--mappings` | flag |  | approve: write review receipts for mappings.toml instead of the plan approval |
-| `--urls` | `PATH` |  | verify, mappings: also check a saved URL baseline (a site's needs --built) |
+| `--urls` | `PATH` |  | verify, mappings: also check a saved URL baseline (a site's needs --built); defaults to [meta] urls, which it must match |
 | `--built` | `DIR` |  | verify or mappings with --urls: the new site-build output |
 
 Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
