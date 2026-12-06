@@ -6113,6 +6113,33 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
                 )
             )
 
+    # The anchors the old site redirected: each must still reach an id, natively on the page its URL
+    # leads to now or through an anchor redirect. Ids the old page had are checked above.
+    for source, old_target in sorted(baseline.get("anchor_redirects", {}).items()):
+        url, _, fragment = source.partition("#")
+        old_page = baseline["routes"].get(url)
+        if old_page is not None and old_page["type"] == "page" and fragment in old_page.get("ids", []):
+            continue
+        final, _, _ = follow(url)
+        if final is not None and fragment in routes[final].get("ids", []):
+            continue
+        mapped = anchors.get(source) or (anchors.get(f"{final}#{fragment}") if final is not None else None)
+        if mapped:
+            target_page, _, target_id = mapped.partition("#")
+            if target_id in set(routes.get(target_page, {}).get("ids", [])):
+                continue
+        report.add(
+            Finding(
+                "anchor-redirect-lost",
+                "P1",
+                "verified",
+                where,
+                0,
+                f"/{source} redirected to /{old_target} before and reaches no anchor now",
+                suggestion="add the anchor redirect again, or an explicit {#id} on the heading that has the content",
+            )
+        )
+
 
 # ---------------------------------------------------------------------------------------------
 # plan: validate, approve, apply, resume, rollback, verify a restructure
