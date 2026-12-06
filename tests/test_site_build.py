@@ -613,6 +613,26 @@ def test_head_that_moves_during_the_build_writes_no_stamp(tmp_path: Path) -> Non
     assert not (out / ".docstool-build.json").exists()
 
 
+def test_the_generator_does_not_inherit_a_git_dir(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(
+        tmp_path,
+        "import os\nleaked = sorted(k for k in os.environ if k.startswith('GIT_'))\n"
+        "top = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()\n"
+        "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text(repr(leaked) + '|' + str(pathlib.Path(top).resolve() == pathlib.Path.cwd().resolve()))\n",
+    )
+    out = tmp_path / "out"
+    command = [sys.executable, "-I", str(DOCSTOOL), "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen, "--ref", "HEAD"]
+    environment = {**os.environ, "GIT_DIR": str(repo / ".git"), "GIT_WORK_TREE": str(repo)}
+    result = subprocess.run(command, capture_output=True, text=True, check=False, env=environment)
+    assert result.returncode == 0, result.stderr
+    assert (out / "index.html").read_text(encoding="utf-8") == "[]|True"
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"

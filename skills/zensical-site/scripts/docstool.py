@@ -5921,7 +5921,9 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         version_run = subprocess.run([*command, "--version"], capture_output=True, text=True, check=False, cwd=source)
         version = (version_run.stdout or version_run.stderr).strip().split("\n")[0] if version_run.returncode == 0 else "unknown"
         build = [*command, "build", "--strict", "--clean", "-f", site.config]
-        environment = {**os.environ, "NO_COLOR": "1"}
+        # no inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE may point the generator's git plugins at
+        # the live checkout instead of the staged tree and history the stamp describes
+        environment = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "NO_COLOR": "1"}
         result = subprocess.run(build, capture_output=True, text=True, check=False, cwd=source, env=environment)
         if result.returncode != 0:
             lines = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", result.stdout + result.stderr).strip().split("\n")

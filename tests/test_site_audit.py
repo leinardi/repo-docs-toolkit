@@ -65,6 +65,12 @@ def test_git_authors_is_a_supported_plugin(tmp_path: Path) -> None:
     config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
     _, report = docstool_json(repo, "site-audit")
     assert not [f for f in report["findings"] if f["check"] == "plugin-unsupported"], report["findings"]
+    # control: the same config with a plugin Zensical lacks is reported
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-committers]\n", encoding="utf-8")
+    _, report = docstool_json(repo, "site-audit")
+    assert [f["message"] for f in report["findings"] if f["check"] == "plugin-unsupported"] == [
+        f"plugin git-committers is not supported by Zensical {KNOWN}; its configuration is silently ignored"
+    ]
 
 
 def test_a_uv_project_lock_pins_zensical(tmp_path: Path) -> None:
