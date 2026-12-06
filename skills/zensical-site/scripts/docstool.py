@@ -5786,17 +5786,28 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
         if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
-            if canonical == "git-authors":
-                # Zensical 0.1.5 blames each page through git, which reads .mailmap, and passes
-                # ignore_commits (relative to the config file) as --ignore-revs-file
-                take(".mailmap")
+            enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
+            if canonical == "git-authors" and enabled:
+                # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
+                # ignore_commits to the config file's directory (an absolute path replaces it)
+                def staged(rel: str | None, label: str, required: bool, plugin: str = name) -> None:
+                    real = repo.realpath(rel) if rel is not None else None
+                    if real is not None and real in repo.file_set:
+                        take(real)
+                    elif rel is None or real is None or required or (repo.root / rel).exists():
+                        partial.append(f"plugin {plugin}: {label} is not a file of the repository the build sees")
+
+                staged(".mailmap", ".mailmap", required=False)
                 ignore = options_value.get("ignore_commits") if isinstance(options_value, dict) else None
                 if isinstance(ignore, str) and ignore:
-                    candidate = normalize_path(str(PurePosixPath(site.config or "").parent), ignore)
-                    if candidate is None:
-                        partial.append(f"plugin {name}: ignore_commits {ignore} is outside the repository")
-                    elif not take(candidate) and candidate not in inputs:
-                        partial.append(f"plugin {name}: ignore_commits {ignore} is not a readable file")
+                    if PurePosixPath(ignore).is_absolute() or Path(ignore).is_absolute():
+                        try:
+                            rel_ignore: str | None = Path(ignore).resolve().relative_to(repo.root.resolve()).as_posix()
+                        except ValueError:
+                            rel_ignore = None
+                    else:
+                        rel_ignore = normalize_path(str(PurePosixPath(site.config or "").parent), ignore)
+                    staged(rel_ignore, f"ignore_commits {ignore}", required=True)
         elif canonical == "macros":
             module = options_value.get("module_name", "main") if isinstance(options_value, dict) else "main"
             if f"{module}.py" in repo.file_set or any(f.startswith(f"{module}/") for f in repo.files):
@@ -5954,6 +5965,11 @@ def _lend_history(repo: Repo, source: Path, commit: str) -> None:
         run = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *command], capture_output=True, text=True, check=False, env=environment)
         if run.returncode != 0:
             raise UsageError(f"git {command[0]} for the build's history failed: {run.stderr.strip()}")
+    # A shallow checkout stays shallow in the staged tree, so the generator sees the missing
+    # history (git-authors reports it) instead of a history that silently ends early
+    shallow = git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow")
+    if shallow and Path(shallow.strip()).is_file():
+        shutil.copyfile(shallow.strip(), git_dir / "shallow")
 
 
 def load_built(path: str, repo: Repo, site: Site) -> dict[str, Any]:

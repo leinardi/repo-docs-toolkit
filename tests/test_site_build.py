@@ -304,6 +304,76 @@ def test_git_authors_with_a_missing_ignore_commits_file_is_incomplete(tmp_path: 
     assert stamp["dependencies"] != "complete", result.stdout
 
 
+def test_a_disabled_git_authors_plugin_reads_no_ignore_commits_file(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[project.plugins.git-authors]\nenabled = false\nignore_commits = "missing-revs"\n', encoding="utf-8"
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors off")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["dependencies"] == "complete"
+
+
+def test_an_absolute_ignore_commits_path_inside_the_repository_is_recorded(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    revs = repo / "revs"
+    revs.write_text("# formatting\n", encoding="utf-8")
+    config = repo / "zensical.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + f'\n[project.plugins.git-authors]\nignore_commits = "{revs.as_posix()}"\n', encoding="utf-8"
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert "revs" in stamp["inputs"]
+    assert stamp["dependencies"] == "complete"
+
+
+def test_an_ignored_mailmap_the_build_does_not_see_is_incomplete(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".mailmap\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    (repo / ".mailmap").write_text("Jane Doe <jane@example.org> <old@example.org>\n", encoding="utf-8")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert ".mailmap" not in stamp["inputs"]
+    assert stamp["dependencies"] != "complete"
+
+
+def test_a_shallow_checkout_stays_shallow_for_the_generator(tmp_path: Path) -> None:
+    origin = site_repo(tmp_path)
+    config = origin / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-revision-date-localized]\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "dates")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", origin.resolve().as_uri(), str(clone)], check=True, capture_output=True)
+    gen = script_generator(
+        tmp_path,
+        "shallow = subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True)\n"
+        "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text(shallow.stdout)\n",
+    )
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(clone), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    assert (out / "index.html").read_text(encoding="utf-8").strip() == "true"
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"
