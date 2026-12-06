@@ -2,13 +2,14 @@
 name: zensical-upgrade
 description: >
   Moves repo-docs-toolkit to the latest stable Zensical: finds the release, reads
-  the changelog of every version since the pinned one (Zensical and zensical-ui),
-  rechecks each Zensical fact the skills and docstool encode, proposes new
-  features worth enabling and the migrations a change needs, then bumps the
-  version the plugin ships (KNOWN_ZENSICAL, the template's pin, every text that
-  names it) and the plugin's own site (tools/docs and its lock). Use when the
-  user asks to bump, update or upgrade Zensical in this repository, says a new
-  Zensical version is out, or a Dependabot pull request bumps tools/docs/uv.lock.
+  the changelog of every version since the pinned one (Zensical, zensical-ui and
+  every package the lock moves), rechecks each Zensical fact the skills and
+  docstool encode, proposes new features worth enabling and the migrations a
+  change needs, then bumps the version the plugin ships (KNOWN_ZENSICAL, the
+  template's pin, every text that names it) and the plugin's own site (tools/docs
+  and its lock). Use when the user asks to bump, update or upgrade Zensical in
+  this repository, says a new Zensical version is out, or a Dependabot pull
+  request proposes a Zensical bump.
 ---
 
 # Zensical upgrade - repo-docs-toolkit
@@ -31,9 +32,9 @@ Copy this checklist and tick items as you go:
 
 ```text
 Upgrade progress:
-- [ ] 1. Base, versions and target found; target and side effects agreed
+- [ ] 1. Branch made from a clean main, versions and target found, target and side effects agreed
 - [ ] 2. Every release note read and classified
-- [ ] 3. Baseline of the plugin's site saved, then the target locked
+- [ ] 3. Baseline of the plugin's site saved, then the target locked and vetted
 - [ ] 4. Encoded facts rechecked against the target's source
 - [ ] 5. Features and migrations proposed, owner's answers recorded
 - [ ] 6. Pins, texts, docstool and assets changed
@@ -41,41 +42,25 @@ Upgrade progress:
 - [ ] 8. Report written
 ```
 
-## 1. Find the versions
+## 1. Start from main
 
-**Every run starts from a clean working tree** (`git status --short` empty), whichever kind it
-is. The baseline is built from a commit, and stopping restores files from `HEAD`, which must
-not discard anyone's uncommitted work. If the tree is not clean, stop and ask the user to commit
-or stash.
+**Every run starts on `main` with a clean working tree** (`git status --short` empty) and makes
+its own branch. If the tree is not clean, stop and ask the user to commit or stash. The **base**
+is `main`'s commit when the run starts: the baseline of step 3 is built from it, before anything
+changes.
 
-The old versions come from the **base**: the last commit before any version change. On a
-Dependabot branch the lock and pin are already bumped but `KNOWN_ZENSICAL` is not, so the
-working tree would give the wrong old version.
-
-- **A pull request that bumps the lock**: the base is its `baseRefOid`
-  (`gh pr view <n> --json baseRefOid,files`). The pull request must change nothing but
-  `tools/docs/uv.lock` and, in `tools/docs/pyproject.toml`, the `zensical==` pin
-  (`git diff <base> -- tools/docs/pyproject.toml`), as Dependabot's do. Check this before any
-  `uv` command: resolving a project can run its build backends. Steps 3 and 7 run
-  the branch's docstool, tests and make targets, so any other change is code from that author
-  that would run with your permissions: stop and ask the owner instead.
-- **An upgrade resumed**: a branch that already carries bump commits from an earlier,
-  interrupted run (its `KNOWN_ZENSICAL`, pin or lock differs from `main`'s). Reuse the base
-  recorded when that upgrade began (`<scratch>/upgrade.md`, or the pull request description).
-  If no record survives, show the owner the branch's history (`git log --oneline main~10..HEAD`)
-  and have them confirm the commit the branch started from before building any baseline.
-  Never infer the base alone, and never take `HEAD`: the bumped lock would become the baseline
-  and step 7 would pass without having compared anything. Run steps 1 and 2 again, which only
-  read, unless `<scratch>/changes.md` survived and ends with the line step 2 writes when it
-  finishes (`Review complete: <old> to <target>`) for this target; then continue from step 3.
-- **An upgrade you start**: the base is `HEAD` when you start (`git rev-parse HEAD`), recorded
-  before anything changes in `<scratch>/upgrade.md` (and in the pull request description once
-  there is one), on `main` or any other branch. Never use a merge base with
-  `origin/main` for this: commits not pushed yet would be missing from the baseline.
+- **A Dependabot pull request is only a signal** that a version is out. Do not check it out,
+  build it or run anything from it. Do the upgrade here, on the skill's own branch. Once that
+  merges, ask the owner whether to close the Dependabot pull request.
+- **No resume.** An interrupted run is not continued. Start again from `main` on a new branch;
+  the old branch stays until the owner says what to do with it.
 
 ```sh
-git show <base>:skills/repo-docs/scripts/docstool.py | grep -n '^KNOWN_ZENSICAL'
-git show <base>:tools/docs/uv.lock | grep -n -A1 -E '^name = "(zensical|zensical-ui|pymdown-extensions)"'
+git switch main
+git status --short                       # must be empty
+git rev-parse HEAD                       # the base
+grep -n '^KNOWN_ZENSICAL' skills/repo-docs/scripts/docstool.py
+grep -n -A1 -E '^name = "(zensical|zensical-ui|pymdown-extensions)"' tools/docs/uv.lock
 curl -s https://pypi.org/pypi/zensical/json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'
 gh release list -R zensical/zensical -L 15
 gh release list -R zensical/ui -L 15
@@ -84,22 +69,16 @@ gh release list -R zensical/ui -L 15
 The target is the newest release that is neither a pre-release (`a`, `b`, `rc`, `dev` in
 the version, or marked so on GitHub) nor yanked on PyPI. Then:
 
-- Target equal to the pin: Zensical is current, but the lock may not be. Compare every
-  package between the base's lock and the working tree's
-  (`git diff <base> -- tools/docs/uv.lock`). If no package changed, report that the toolkit is
-  current and stop. If any did (a Dependabot pull request that moves only zensical-ui,
-  pymdown-extensions, Markdown or Pygments), continue with those packages as the upgrade.
-  Step 2 reads their release notes. Steps 4 and 6 apply wherever the toolkit names or relies
-  on them, for example the pymdown-extensions version in `landing-page.md`. Step 7 runs in
-  full, including the baseline comparison.
-- Target published less than 7 days ago: say so. Dependabot waits 7 days so that a broken or
-  compromised release can be yanked first (`.github/dependabot.yml`). Ask whether to take it
+- **Target equal to the pin:** report that Zensical is current and stop. A Dependabot pull
+  request that moves only other docs packages (zensical-ui, pymdown-extensions, Pygments) is an
+  ordinary dependency update. Its CI runs the Zensical tests and `tests/test_zensical_pins.py`,
+  which fails if the shipped text names a version the lock no longer has.
+- **Target published less than 7 days ago:** say so. Dependabot waits 7 days so that a broken
+  or compromised release can be yanked first (`.github/dependabot.yml`). Ask whether to take it
   or the newest older release.
-- On `main`: create a branch first (`git switch -c chore/zensical-<target>`).
 
-The target's own zensical-ui version comes from its metadata:
-`curl -s https://pypi.org/pypi/zensical/<target>/json` (`info.requires_dist`), or from the lock
-after step 3.
+Then create the branch: `git switch -c chore/zensical-<target>`. If that name exists, add a
+suffix; never reuse an old branch.
 
 ## 2. Read every release note
 
@@ -118,8 +97,8 @@ watch" in `skills/zensical-site/references/upgrade-and-audit.md`: one of them ma
 
 The same holds for every other package the lock moves: zensical-ui, pymdown-extensions, Markdown,
 Pygments or anything new. Their versions are only known once step 3 has resolved the lock, so
-come back here after it: compare the new lock with the base's (`git diff <base> -- tools/docs/uv.lock`)
-and read the release notes or changelog of every package that changed and was not read yet.
+come back here after it (`git diff -- tools/docs/uv.lock`) and read the release notes or
+changelog of every package that changed and was not read yet.
 
 Put every entry into one table in `<scratch>/changes.md`, with every class that applies. A
 newly supported plugin is both Fact and Feature: step 4 corrects the fact, step 5 proposes
@@ -133,60 +112,49 @@ turning it on.
 | None | Touches nothing here | Windows-only fixes, Docker image, CI of Zensical itself |
 
 Name the toolkit file or constant each non-None entry touches. When unsure, add Fact to an entry
-and check it in step 4 rather than dropping it. When every note is read, including those of the
-packages the new lock moved, end the file with `Review complete: <old> to <target>`. A resumed run
-trusts the file only with that line.
+and check it in step 4 rather than dropping it.
 
-## 3. Save a baseline, then lock the target
+## 3. Save a baseline, then lock and vet the target
 
-Build the plugin's site **as the base had it**, with the base's lock, in a separate clone. The
-working tree's lock may already be bumped, and a baseline built by the new version cannot show
-what the bump lost. Run the working tree's docstool on that clone, so that the same docstool
-writes and later reads the baseline. `<scratch>` is outside the repository:
+Nothing has changed yet, so the working tree is the base. Build the plugin's site with the
+current lock and save its URL and anchor baseline:
 
 ```sh
-git clone --quiet --no-hardlinks . <scratch>/base
-git -C <scratch>/base checkout --quiet --detach <base>
-uv run --project <scratch>/base/tools/docs --locked python -I skills/repo-docs/scripts/docstool.py site-build --root <scratch>/base --out <scratch>/before
-uv run --project <scratch>/base/tools/docs --locked python -I skills/repo-docs/scripts/docstool.py check --root <scratch>/base --scope docs --built <scratch>/before --save-baseline <scratch>/baseline.json
+uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py site-build --out <scratch>/before
+uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py check --scope docs --built <scratch>/before --save-baseline <scratch>/baseline.json
 python3 -I -c 'import json,sys; b=json.load(open(sys.argv[1])); print(b["generator_version"], b["dependencies"])' <scratch>/baseline.json
 ```
 
 The last command must name the old Zensical version and `complete`. Anything else means the
 baseline cannot vouch for the old site: stop and report it.
 
-Then, unless the branch already pins it, change `zensical==<old>` to `zensical==<target>` in
-`tools/docs/pyproject.toml` and lock only Zensical and what it needs. A Dependabot branch that
-pins an older release than the target needs this too. Writing the lock installs nothing:
+Then change `zensical==<old>` to `zensical==<target>` in `tools/docs/pyproject.toml` and lock
+only Zensical and what it needs. `--no-build` makes uv resolve from wheels only, so no package's
+build code runs, and writing the lock installs nothing:
 
 ```sh
-uv lock --project tools/docs --upgrade-package zensical
+uv lock --project tools/docs --upgrade-package zensical --no-build
+git diff -- tools/docs/uv.lock
 ```
 
-**Age check, on the lock that will be installed, before anything installs or builds with it.**
-Every `[[package]]` entry of `tools/docs/uv.lock` that differs from the base's
-(`git diff <base> -- tools/docs/uv.lock`) counts, whether this run wrote it or the branch
-brought it: a new version, a new source or new hashes for the same version. The docs project's
-own entry (`source = { virtual = "." }`) is not installed: its only expected change is the
-`zensical` requirement, and any other change to it stops the run. Dependabot's cooldown
-covers only its own updates; a lock from anyone else is vetted here or nowhere.
+**Vet every changed `[[package]]` entry before installing anything**: a new version, a new
+source or new hashes. The docs project's own entry (`source = { virtual = "." }`) is not
+installed; its only expected change is the `zensical` requirement.
 
-- A source other than `registry = "https://pypi.org/simple"`, except that project entry: stop
-  and ask.
-- Otherwise check the upload date on PyPI of each changed release
-  (`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`),
-  and that the lock's hashes are among the `urls[].digests.sha256` PyPI lists for it.
-- The owner's answer in step 1 covers the Zensical target only. Every other release less than 7
-  days old needs the owner's agreement too. Show it with the lock diff.
+- A source other than `registry = "https://pypi.org/simple"`: stop and ask.
+- Check each changed release on PyPI (`curl -s https://pypi.org/pypi/<package>/<version>/json`):
+  its upload date (`urls[].upload_time_iso_8601`), and that the lock's hashes are among the
+  `urls[].digests.sha256` listed there.
+- The owner's answer in step 1 covers the Zensical target only. Every other release less than
+  7 days old needs the owner's agreement too: show it with the lock diff.
 
-Without that agreement, either add a constraint that keeps the older version and lock again
-(the check then runs again on the new lock), or stop. To stop, put back the pin and lock as
-`HEAD` has them: `git restore --source=HEAD tools/docs/pyproject.toml tools/docs/uv.lock`. The
-tree was clean when the run began, so this undoes only the run's own edits. Install only the
-lock that passed:
+Without that agreement, either constrain that package to its older version and lock again (the
+vetting then repeats on the new lock), or stop: `git restore tools/docs/pyproject.toml
+tools/docs/uv.lock` puts back the files the run started with. Install only a lock that passed,
+again without building:
 
 ```sh
-uv sync --project tools/docs --locked
+uv sync --project tools/docs --locked --no-build
 ```
 
 Record the zensical-ui and pymdown-extensions versions the lock now resolves.
