@@ -398,6 +398,45 @@ def test_an_unreadable_mailmap_is_incomplete(tmp_path: Path, monkeypatch: pytest
     assert stamp["dependencies"] != "complete"
 
 
+def test_a_ref_build_records_the_shallow_state_of_the_repository(tmp_path: Path) -> None:
+    origin = site_repo(tmp_path)
+    config = origin / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-revision-date-localized]\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "dates")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", origin.resolve().as_uri(), str(clone)], check=True, capture_output=True)
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(clone), "--out", str(out), "--generator-cmd", gen, "--ref", "HEAD")
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["inputs"]["git:shallow"] == "true"
+    assert docstool_code(clone, "check", "--built", str(out)) in (0, 1)
+    subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--unshallow"], check=True, capture_output=True)
+    assert docstool_code(clone, "check", "--built", str(out)) not in (0, 1)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_ignore_commits_follows_a_symlink_before_a_parent_segment(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    (repo / "sub" / "dir").mkdir(parents=True)
+    (repo / "sub" / "revs").write_text("# the file git opens\n", encoding="utf-8")
+    (repo / "revs").write_text("# the file a lexical join names\n", encoding="utf-8")
+    (repo / "link").symlink_to("sub/dir")
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + '\n[project.plugins.git-authors]\nignore_commits = "link/../revs"\n', encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert "sub/revs" in stamp["inputs"]
+    assert "revs" not in stamp["inputs"]
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"

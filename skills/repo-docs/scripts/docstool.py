@@ -5788,8 +5788,7 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
             inputs["git:HEAD"] = (head or "unknown").strip()
             # the same commit with full and with shallow history builds differently: a stamp from
             # one is stale for the other
-            shallow_state = git(repo.root, "rev-parse", "--is-shallow-repository") if repo.is_git else None
-            inputs["git:shallow"] = (shallow_state or "unknown").strip()
+            inputs["git:shallow"] = _shallow_state(repo)
             enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
             if canonical == "git-authors" and enabled:
                 # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
@@ -5805,13 +5804,13 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                 staged(".mailmap", ".mailmap", required=False)
                 ignore = options_value.get("ignore_commits") if isinstance(options_value, dict) else None
                 if isinstance(ignore, str) and ignore:
-                    if PurePosixPath(ignore).is_absolute() or Path(ignore).is_absolute():
-                        try:
-                            rel_ignore: str | None = Path(ignore).resolve().relative_to(repo.root.resolve()).as_posix()
-                        except ValueError:
-                            rel_ignore = None
-                    else:
-                        rel_ignore = normalize_path(str(PurePosixPath(site.config or "").parent), ignore)
+                    # resolved by the filesystem, as git opens it: a symlink before a .. segment is
+                    # followed first, and an absolute path replaces the config directory
+                    try:
+                        joined = repo.root / PurePosixPath(site.config or "").parent / ignore
+                        rel_ignore: str | None = joined.resolve().relative_to(repo.root.resolve()).as_posix()
+                    except (OSError, ValueError):
+                        rel_ignore = None
                     staged(rel_ignore, f"ignore_commits {ignore}", required=True)
         elif canonical == "macros":
             module = options_value.get("module_name", "main") if isinstance(options_value, dict) else "main"
@@ -5924,6 +5923,9 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
             raise UsageError(f"{generator} build wrote no {site_dir}/ directory")
         # built_repo was listed before the history was lent, so --ref inputs are the archive's files
         inputs, partial = build_inputs(built_repo, site) if args.ref else build_inputs(repo, _reload_site(repo, args.generator == "mkdocs"))
+        if args.ref and "git:shallow" in inputs:
+            # the lent history is the repository's, which the archive's listing cannot see
+            inputs["git:shallow"] = _shallow_state(repo)
         out.mkdir(parents=True, exist_ok=True)
         shutil.copytree(built, out, dirs_exist_ok=True, symlinks=True)
     stamp = {
@@ -5943,6 +5945,12 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
     report.coverage.append(CoverageRow("dependencies", "partial" if partial else "complete", "; ".join(partial[:5]) or f"{len(inputs)} inputs"))
     report.data.update({k: v for k, v in stamp.items() if k != "inputs"} | {"inputs": len(inputs), "out": str(out)})
     return []
+
+
+def _shallow_state(repo: Repo) -> str:
+    """Whether the history the git plugins read is shallow: true, false or unknown."""
+    state = git(repo.root, "rev-parse", "--is-shallow-repository") if repo.is_git else None
+    return (state or "unknown").strip()
 
 
 def _reload_site(repo: Repo, prefer_mkdocs: bool = False) -> Site:
@@ -5990,6 +5998,9 @@ def load_built(path: str, repo: Repo, site: Site) -> dict[str, Any]:
         current = git(repo.root, "rev-parse", "--verify", "--quiet", str(stamp["ref"]) + "^{commit}") if repo.is_git else None
         if (current or "").strip() != stamp.get("commit"):
             raise UsageError(f"{path} was built from {stamp['ref']} at {stamp.get('commit')}, which now names another commit")
+        recorded = stamp.get("inputs", {}).get("git:shallow")
+        if recorded is not None and recorded != _shallow_state(repo):
+            raise UsageError(f"{path} is stale: it was built from a history whose shallow state was {recorded}")
     else:
         # a MkDocs build read mkdocs.yml even where Zensical would read zensical.toml
         inputs, _ = build_inputs(repo, _reload_site(repo, prefer_mkdocs=True) if stamp.get("generator") == "mkdocs" else site)
