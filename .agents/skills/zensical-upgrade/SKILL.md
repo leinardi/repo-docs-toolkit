@@ -49,6 +49,11 @@ working tree would give the wrong old version.
 
 - **A pull request that bumps the lock** (Dependabot's or anyone's): the base is its
   `baseRefOid` (`gh pr view <n> --json baseRefOid`).
+- **An upgrade resumed**: a branch that already carries bump commits from an earlier,
+  interrupted run (its `KNOWN_ZENSICAL`, pin or lock differs from local `main`'s). The base is
+  the commit the branch started from, `git merge-base HEAD main` with the local `main`, never
+  `HEAD`: otherwise the bumped lock becomes the baseline and the comparison of step 7 passes
+  without having looked. Start again from step 3 with that base.
 - **An upgrade you start**: the base is `HEAD` when you start (`git rev-parse HEAD`), recorded
   before anything changes, on `main` or any other branch. Never use a merge base with
   `origin/main` for this: commits not pushed yet would be missing from the baseline. The
@@ -100,7 +105,14 @@ or pull request it names (`gh api repos/zensical/zensical/commits/<sha>`,
 `gh pr view <n> -R zensical/zensical`). Also check the roadmap items listed under "Changes to
 watch" in `skills/zensical-site/references/upgrade-and-audit.md`: one of them may have landed.
 
-Put every entry into one table in `<scratch>/changes.md`, each with exactly one class:
+The same holds for every other package the lock moves: zensical-ui, pymdown-extensions, Markdown,
+Pygments or anything new. Their versions are only known once step 3 has resolved the lock, so
+come back here after it: compare the new lock with the base's (`git diff <base> -- tools/docs/uv.lock`)
+and read the release notes or changelog of every package that changed and was not read yet.
+
+Put every entry into one table in `<scratch>/changes.md`, with every class that applies. A
+newly supported plugin is both Fact and Feature: step 4 corrects the fact, step 5 proposes
+turning it on.
 
 | Class | Meaning | Examples |
 | --- | --- | --- |
@@ -109,8 +121,8 @@ Put every entry into one table in `<scratch>/changes.md`, each with exactly one 
 | Feature | Something new a site could turn on | new plugin, theme feature, config option, extension |
 | None | Touches nothing here | Windows-only fixes, Docker image, CI of Zensical itself |
 
-Name the toolkit file or constant each non-None entry touches. When unsure, classify an entry
-as Fact and check it in step 4 rather than dropping it.
+Name the toolkit file or constant each non-None entry touches. When unsure, add Fact to an entry
+and check it in step 4 rather than dropping it.
 
 ## 3. Save a baseline, then lock the target
 
@@ -132,7 +144,17 @@ baseline cannot vouch for the old site: stop and report it.
 
 Then, unless the branch already pins it, change `zensical==<old>` to `zensical==<target>` in
 `tools/docs/pyproject.toml` and lock only Zensical and what it needs. A Dependabot branch that
-pins an older release than the target needs this too:
+pins an older release than the target needs this too. Resolve without writing first:
+
+```sh
+uv lock --project tools/docs --upgrade-package zensical --dry-run
+```
+
+The owner's answer in step 1 covers the Zensical target only. For every other package the dry
+run would add or move, check its upload date on PyPI
+(`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`). A
+release less than 7 days old needs the owner's agreement too; without it, keep that package's
+older version with a constraint, or stop. Only then write and install the lock:
 
 ```sh
 uv lock --project tools/docs --upgrade-package zensical
@@ -192,10 +214,12 @@ where it would go:
 - **Guidance only**: a sentence in `config.md` or `migrate.md` saying when to turn it on.
 - **docstool check**: a new or changed `site-audit` finding (a deprecated key, a newly
   supported plugin), with its severity.
-- **Skip**, with the reason.
+- **Skip**, with the reason. For a Migration that affects users' sites, Skip covers only the
+  toolkit's own files: the guidance below is still written.
 
 A Migration that affects users' sites always gets guidance in `upgrade-and-audit.md` ("Changes
-to watch" or the upgrade steps), even when the toolkit's own files need no change. Record each
+to watch" or the upgrade steps), even when the toolkit's own files need no change. The owner
+can choose its wording, but cannot skip it. Record each
 answer in `<scratch>/changes.md`.
 
 ## 6. Apply

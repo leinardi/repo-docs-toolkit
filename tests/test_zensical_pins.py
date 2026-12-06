@@ -71,12 +71,15 @@ NAMED_VERSION_SUFFIXES = {".md", ".toml", ".html", ".css", ".py", ".yaml"}
 # "pymdown-extensions 13.1.2", in any Markdown form ("`Zensical` 0.1.3", "**Zensical 0.1.3**") and
 # across a soft line break, also inside a wrapped comment or quote. Markup and the comment or quote
 # marker that opens a line are stripped first; they never hold a newline, so line numbers hold.
-NAMED_VERSION = re.compile(r"\b(zensical(?:-ui)?|pymdown-extensions)(?:\s+v?|\s*==\s*)(\d+\.\d+(?:\.\d+)?)\b", re.IGNORECASE)
+# The whole version is compared: "1.2.3.1" or "1.2.3rc1" is not "1.2.3", a full stop after one is.
+NAMED_VERSION = re.compile(
+    r"\b(zensical(?:-ui)?|pymdown-extensions)(?:\s+v?|\s*==\s*)(\d+(?:\.\d+)+(?:(?:a|b|rc|\.post|\.dev)\d+)?)(?!\.?\w)", re.IGNORECASE
+)
 # History, not a claim about the tested version: "since Zensical 0.1.4", "added in Zensical 0.1.5".
 HISTORY = re.compile(
     r"\b(?:since|before|until|prior to|older than|(?:added|changed|removed|deprecated|introduced|fixed|renamed) in)\s+$", re.IGNORECASE
 )
-MARKUP = re.compile(r"[`*]")
+MARKUP = re.compile(r"[`*_]")
 LINE_MARKER = re.compile(r"^[ \t]*(?:#+|>+|//)[ \t]?", re.MULTILINE)
 
 
@@ -108,6 +111,10 @@ EXPECTED_SAMPLE = {"zensical": {"1.2.3"}, "zensical-ui": {"0.0.9"}, "pymdown-ext
         ("Intro.\n\nThis page is tested with Zensical\n1.2.2 and nothing else.", "3: Zensical 1.2.2"),
         ("# Plugins Zensical\n# 1.2.2 implements", "1: Zensical 1.2.2"),
         ("> Tested with `Zensical`\n> 1.2.2.", "1: Zensical 1.2.2"),
+        ("Tested with _Zensical_ 1.2.2.", "1: Zensical 1.2.2"),
+        ("Tested with __Zensical 1.2.2__.", "1: Zensical 1.2.2"),
+        ("pin zensical==1.2.3.1", "1: zensical==1.2.3.1"),
+        ("Tested with Zensical 1.2.3rc1.", "1: Zensical 1.2.3rc1"),
     ],
 )
 def test_a_stale_version_statement_is_found(text: str, found: str) -> None:
@@ -120,6 +127,9 @@ def test_a_stale_version_statement_is_found(text: str, found: str) -> None:
         "Tested with `Zensical` 1.2.3, zensical-ui 0.0.9 and pymdown-extensions 11.0.1.",
         "Supported since Zensical 1.2.0.",
         "Supported since\nZensical 1.2.0.",
+        "Tested with _Zensical_ 1.2.3 and __zensical-ui 0.0.9__.",
+        "Supported since _Zensical 1.2.0_.",
+        "Tested with Zensical 1.2.3. Nothing else.",
         "The key was renamed in Zensical 1.1.0; before `Zensical 1.0.0` it did not exist.",
         "Deprecated in zensical-ui 0.0.5.",
         "zensical>=1.0.0 is a range, not a pin",
