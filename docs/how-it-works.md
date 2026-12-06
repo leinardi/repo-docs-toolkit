@@ -54,5 +54,5 @@ A restructure changes many files at once, so docstool treats it like a database 
 
 Zensical is a static site generator from the team behind Material for MkDocs, and it can build an
 existing `mkdocs.yml` as well as its own `zensical.toml`. The toolkit pins one version
-(0.1.3), writes every Zensical fact against it, and checks what a strict build misses: images,
+(0.1.5), writes every Zensical fact against it, and checks what a strict build misses: images,
 unsupported plugins, hooks and feature flags that do nothing.

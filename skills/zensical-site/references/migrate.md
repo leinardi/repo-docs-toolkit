@@ -3,7 +3,7 @@
 Read this when a project moves to Zensical from MkDocs or Material for MkDocs, or when a plain
 `docs/` folder that GitHub renders becomes a site. The goal is the same site at the same URLs:
 every old page and anchor still resolves, and the old deployment stays until the new one is
-proven. Facts are for Zensical 0.1.3.
+proven. Facts are for Zensical 0.1.5.
 
 ## Contents
 

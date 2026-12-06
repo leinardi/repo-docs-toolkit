@@ -1432,8 +1432,8 @@ class GitignoreSpec:
 # Site configuration: zensical.toml or mkdocs.yml
 # ---------------------------------------------------------------------------------------------
 
-# Zensical's built-in plugins (0.1.3); anything else in a config is silently ignored by it.
-KNOWN_ZENSICAL = "0.1.3"
+# Zensical's built-in plugins (0.1.5); anything else in a config is silently ignored by it.
+KNOWN_ZENSICAL = "0.1.5"
 # The anchor styles docstool emulates (slug --style; a site's toc.slugify maps to one of them).
 SLUG_STYLES = ("pymdownx-lower", "pymdownx-none", "python-markdown", "python-markdown-unicode")
 DEFAULT_EXCLUDES = GitignoreSpec(".*\n/templates/\n")
@@ -3242,7 +3242,7 @@ def walk_values(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
 # contrast
 # ---------------------------------------------------------------------------------------------
 
-# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.43).
+# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.44).
 SCHEME_BACKGROUNDS = {"default": "#ffffff", "slate": "#0b0c0f"}
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -3691,7 +3691,7 @@ def _readme_drift(report: Report, rel: str, home_rel: str, readme: dict[str, Any
 # site-audit
 # ---------------------------------------------------------------------------------------------
 
-# Plugins Zensical 0.1.3 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
+# Plugins Zensical 0.1.5 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
 # plugin entry is silently ignored. section-index is native, so its entry is ignored harmlessly.
 ZENSICAL_PLUGINS = frozenset(
     [
@@ -3732,11 +3732,11 @@ ZENSICAL_PLUGINS = frozenset(
     ]
 )
 NATIVE_PLUGINS = frozenset({"section-index"})
-# Feature flags no template or script of zensical-ui 0.0.43 reads, and documented incompatible pairs.
+# Feature flags no template or script of zensical-ui 0.0.44 reads, and documented incompatible pairs.
 NOOP_FEATURES = frozenset({"search.suggest", "search.share"})
 INCOMPATIBLE_FEATURES = (("navigation.indexes", "toc.integrate"), ("navigation.prune", "navigation.expand"))
 SEARCH_OPTIONS = frozenset({"enabled", "separator"})
-# The [project.validation] checks Zensical 0.1.3 marks deprecated in their current form.
+# The [project.validation] checks Zensical 0.1.5 marks deprecated in their current form.
 DEPRECATED_VALIDATION = frozenset(
     {"unresolved_references", "unresolved_footnotes", "unused_definitions", "unused_footnotes", "shadowed_definitions", "shadowed_footnotes"}
 )

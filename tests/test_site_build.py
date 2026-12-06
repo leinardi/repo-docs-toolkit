@@ -195,7 +195,7 @@ def _real_build(repo: Path, out: Path) -> None:
 
 @pytest.mark.zensical
 def test_real_zensical_anchor_redirects_preserve_fragments(tmp_path: Path) -> None:
-    # Zensical 0.1.3 writes anchor redirects only to redirect.json, keyed "page/#anchor"; check follows them
+    # Zensical 0.1.5 writes anchor redirects only to redirect.json, keyed "page/#anchor"; check follows them
     if shutil.which("zensical") is None:
         if os.environ.get("DOCSTOOL_REQUIRE_ZENSICAL"):
             pytest.fail("zensical is not installed but DOCSTOOL_REQUIRE_ZENSICAL is set")

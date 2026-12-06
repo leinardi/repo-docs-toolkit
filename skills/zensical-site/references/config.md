@@ -2,7 +2,7 @@
 
 Read this when you create or change a `zensical.toml`: a new site, a site the audit found faults
 in, or a migration's converted config. Every block below is in `assets/zensical.toml`, the
-template this skill ships; copy it and replace each `<placeholder>`. Facts are for Zensical 0.1.3,
+template this skill ships; copy it and replace each `<placeholder>`. Facts are for Zensical 0.1.5,
 the version the template was built with.
 
 ## Contents
@@ -48,7 +48,7 @@ Zensical also skips dotfiles, dot-directories and a top-level `templates/` direc
 - `variant` is `modern` by default (Inter and JetBrains Mono). `variant = "classic"` keeps the
   Material for MkDocs look and fonts; prefer it when migrating a site whose CSS targets Material.
 - The template's features are the ones that change what a reader gets. Two flags do nothing in
-  0.1.3 and are left out: `search.suggest` and `search.share`. Two pairs do not work together:
+  0.1.5 and are left out: `search.suggest` and `search.share`. Two pairs do not work together:
   `navigation.indexes` with `toc.integrate`, and `navigation.prune` with `navigation.expand`
   (the Zensical docs say so without saying what breaks). Keep the one the site is built around,
   usually `navigation.indexes` when sections have index pages, and ask before removing the
@@ -73,7 +73,7 @@ Zensical also skips dotfiles, dot-directories and a top-level `templates/` direc
   header shows the theme's book icon. A GNOME app's symbolic icon (`data/icons/*-symbolic.svg`,
   one grey fill) reads on both schemes; copy it into `docs/assets/`, since the site cannot serve
   files outside `docs/`. The full-colour icon belongs in the landing hero (`home.logo`).
-  Checked on 0.1.3: the build writes `<link rel="icon">` and the header `<img>` from them.
+  Checked on 0.1.5: the build writes `<link rel="icon">` and the header `<img>` from them.
 - `favicon` writes only `<link rel="icon">`. For an apple-touch icon, a web manifest or
   `theme-color`, add `overrides/main.html` (in the `custom_dir` the landing page already needs)
   that extends `base.html` and fills only the `extrahead` block:
@@ -92,7 +92,7 @@ Zensical also skips dotfiles, dot-directories and a top-level `templates/` direc
   relative to the page, so it works on deep pages (`../../assets/...`); the 404 page gets the
   path of `site_url` instead. `home.html` extends `main.html`, so the homepage gets the tags
   too. Use the brand colours from `brand.css` for `theme-color`. Nothing else goes in this file:
-  every other block stays the theme's. Checked on 0.1.3, where the theme's own `main.html` only
+  every other block stays the theme's. Checked on 0.1.5, where the theme's own `main.html` only
   extends `base.html`.
 - Fonts load from Google Fonts by default (the built page links `fonts.googleapis.com`).
   `font = false` under `[project.theme]` uses the reader's system fonts instead; offer it when
@@ -109,6 +109,11 @@ Zensical also skips dotfiles, dot-directories and a top-level `templates/` direc
   "new.md#b"`). A redirected source must no longer exist as a page. Page redirects become
   meta-refresh stubs; anchor redirects go into `redirect.json`, read by the theme. repo-docs'
   `docstool plan apply` appends the entries for a restructure.
+- `[project.plugins.git-authors]` (since Zensical 0.1.5) lists each page's authors from
+  `git blame`. It needs the full history: on a shallow clone (`actions/checkout` without
+  `fetch-depth: 0`) it reports the clone, and its own `strict` option, on by default, turns that
+  into a failed `--strict` build. Authors link to `mailto:` their address unless
+  `show_email_address = false`. Turn it on only when the project asks for page authors.
 - Zensical reimplements a fixed list of MkDocs plugins and ignores every other one silently.
   `site-audit` names the unsupported ones; [migrate.md](migrate.md) covers what replaces them.
 
@@ -151,7 +156,7 @@ Zensical releases often, and its config and templates still change between 0.x v
 in a small uv project, so nothing is installed into the system Python and Dependabot can propose
 upgrades:
 
-1. Copy `assets/tools/docs/pyproject.toml` (`zensical==0.1.3`, no build system) to
+1. Copy `assets/tools/docs/pyproject.toml` (`zensical==0.1.5`, no build system) to
    `tools/docs/pyproject.toml`, and add `tools/docs/.venv/` to `.gitignore`.
 2. Lock it and commit `pyproject.toml` and `uv.lock`:
 
