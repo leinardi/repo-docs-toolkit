@@ -64,7 +64,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlsplit
 
 if sys.version_info < (3, 11):  # noqa: UP036 - the check is for users running an older python3
     sys.exit("docstool needs Python 3.11 or newer")
@@ -6030,6 +6030,12 @@ def source_url_baseline(corpus: Corpus) -> dict[str, Any]:
     return {"routes": routes, "anchor_redirects": {}, "sitemap": [], "github": github}
 
 
+def _anchor_target(mapped: str) -> tuple[str, str]:
+    """The route and the id an anchor redirect leads to; a query string is not part of the route."""
+    parts = urlsplit(mapped)
+    return parts.path, unquote(parts.fragment)
+
+
 def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: Report, where: str) -> None:
     routes, anchors = new["routes"], new.get("anchor_redirects", {})
 
@@ -6096,7 +6102,7 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
                 continue
             mapped = anchors.get(f"{url}#{fragment}") or anchors.get(f"{final}#{fragment}")
             if mapped:
-                target_page, _, target_id = mapped.partition("#")
+                target_page, target_id = _anchor_target(mapped)
                 if target_id in set(routes.get(target_page, {}).get("ids", [])):
                     continue
             lost.append(fragment)
@@ -6125,7 +6131,7 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
             continue
         mapped = anchors.get(source) or (anchors.get(f"{final}#{fragment}") if final is not None else None)
         if mapped:
-            target_page, _, target_id = mapped.partition("#")
+            target_page, target_id = _anchor_target(mapped)
             if target_id in set(routes.get(target_page, {}).get("ids", [])):
                 continue
         report.add(
