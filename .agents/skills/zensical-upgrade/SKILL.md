@@ -43,27 +43,33 @@ Upgrade progress:
 
 ## 1. Find the versions
 
+**Every run starts from a clean working tree** (`git status --short` empty), whichever kind it
+is. The baseline is built from a commit, and stopping restores files from `HEAD`, which must
+not discard anyone's uncommitted work. If the tree is not clean, stop and ask the user to commit
+or stash.
+
 The old versions come from the **base**: the last commit before any version change. On a
 Dependabot branch the lock and pin are already bumped but `KNOWN_ZENSICAL` is not, so the
 working tree would give the wrong old version.
 
-- **A pull request that bumps the lock** (Dependabot's or anyone's): the base is its
-  `baseRefOid` (`gh pr view <n> --json baseRefOid`).
+- **A pull request that bumps the lock**: the base is its `baseRefOid`
+  (`gh pr view <n> --json baseRefOid,files`). The pull request must change nothing but
+  `tools/docs/pyproject.toml` and `tools/docs/uv.lock`, as Dependabot's do. Steps 3 and 7 run
+  the branch's docstool, tests and make targets, so any other change is code from that author
+  that would run with your permissions: stop and ask the owner instead.
 - **An upgrade resumed**: a branch that already carries bump commits from an earlier,
   interrupted run (its `KNOWN_ZENSICAL`, pin or lock differs from `main`'s). Reuse the base
   recorded when that upgrade began (`<scratch>/upgrade.md`, or the pull request description).
   If no record survives, show the owner the branch's history (`git log --oneline main~10..HEAD`)
   and have them confirm the commit the branch started from before building any baseline.
   Never infer the base alone, and never take `HEAD`: the bumped lock would become the baseline
-  and step 7 would pass without having compared anything. Then start again from step 3.
+  and step 7 would pass without having compared anything. Run steps 1 and 2 again, which only
+  read, unless `<scratch>/changes.md` survived and still names this target; then continue from
+  step 3.
 - **An upgrade you start**: the base is `HEAD` when you start (`git rev-parse HEAD`), recorded
   before anything changes in `<scratch>/upgrade.md` (and in the pull request description once
   there is one), on `main` or any other branch. Never use a merge base with
-  `origin/main` for this: commits not pushed yet would be missing from the baseline. The
-  baseline is built from a commit, so the working tree must be clean (`git status --short`
-  empty). If it is not, stop and ask the user to commit or stash.
-
-Read the old versions there:
+  `origin/main` for this: commits not pushed yet would be missing from the baseline.
 
 ```sh
 git show <base>:skills/repo-docs/scripts/docstool.py | grep -n '^KNOWN_ZENSICAL'
@@ -147,26 +153,32 @@ baseline cannot vouch for the old site: stop and report it.
 
 Then, unless the branch already pins it, change `zensical==<old>` to `zensical==<target>` in
 `tools/docs/pyproject.toml` and lock only Zensical and what it needs. A Dependabot branch that
-pins an older release than the target needs this too. Resolve without writing first:
-
-```sh
-uv lock --project tools/docs --upgrade-package zensical --dry-run
-```
-
-**Age check, before anything installs or builds with the new lock.** List every package whose
-version would differ from the base's lock: the ones the dry run would add or move, and the ones
-the branch already brought (`git diff <base> -- tools/docs/uv.lock`). A lock that arrived with a
-pull request is not vetted by that: Dependabot's cooldown applies only to its own updates, and a
-lock from anyone else has none. Check each release's upload date on PyPI
-(`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`). The
-owner's answer in step 1 covers the Zensical target only; every other release less than 7 days
-old needs the owner's agreement too. Without it, keep that package's older version with a
-constraint, or stop. To stop, put back the pin and lock the run started with:
-`git restore tools/docs/pyproject.toml tools/docs/uv.lock` (the dry run wrote no lock, so this
-undoes only this run's edit). Only then write and install the lock:
+pins an older release than the target needs this too. Writing the lock installs nothing:
 
 ```sh
 uv lock --project tools/docs --upgrade-package zensical
+```
+
+**Age check, on the lock that will be installed, before anything installs or builds with it.**
+Every `[[package]]` entry of `tools/docs/uv.lock` that differs from the base's
+(`git diff <base> -- tools/docs/uv.lock`) counts, whether this run wrote it or the branch
+brought it: a new version, a new source or new hashes for the same version. Dependabot's cooldown
+covers only its own updates; a lock from anyone else is vetted here or nowhere.
+
+- A source other than `registry = "https://pypi.org/simple"`: stop and ask.
+- Otherwise check the upload date on PyPI of each changed release
+  (`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`),
+  and that the lock's hashes are among the `urls[].digests.sha256` PyPI lists for it.
+- The owner's answer in step 1 covers the Zensical target only. Every other release less than 7
+  days old needs the owner's agreement too. Show it with the lock diff.
+
+Without that agreement, either add a constraint that keeps the older version and lock again
+(the check then runs again on the new lock), or stop. To stop, put back the pin and lock as
+`HEAD` has them: `git restore --source=HEAD tools/docs/pyproject.toml tools/docs/uv.lock`. The
+tree was clean when the run began, so this undoes only the run's own edits. Install only the
+lock that passed:
+
+```sh
 uv sync --project tools/docs --locked
 ```
 
