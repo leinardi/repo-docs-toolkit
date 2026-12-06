@@ -128,10 +128,10 @@ def _route(*ids: str) -> dict[str, Any]:
     return {"type": "page", "ids": list(ids)}
 
 
-def _anchor_redirect_findings(new_anchors: dict[str, str], new_ids: tuple[str, ...] = ("new",)) -> list[str]:
+def _anchor_redirect_findings(new_anchors: dict[str, str], new_ids: tuple[str, ...] = ("new",), extra: dict[str, Any] | None = None) -> list[str]:
     module = load_module("docstool_anchor_redirects", DOCSTOOL)
     old = {"routes": {"guide/": _route("new")}, "anchor_redirects": {"guide/#old": "guide/#new"}}
-    new = {"routes": {"guide/": _route(*new_ids)}, "anchor_redirects": new_anchors}
+    new = {"routes": {"guide/": _route(*new_ids), **(extra or {})}, "anchor_redirects": new_anchors}
     report = module.Report("check", ".")
     module.compare_url_baseline(old, new, report, "baseline.json")
     return [f"{f.check}: {f.message}" for f in report.findings]
@@ -149,6 +149,9 @@ def test_a_kept_or_native_anchor_redirect_passes() -> None:
     assert _anchor_redirect_findings({"guide/#old": "guide/#caf%C3%A9"}, new_ids=("new", "café")) == []
     # a target that is not a URL reaches nothing: reported, not passed and not a crash
     assert [f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "http://[bad/#new"})] == ["anchor-redirect-lost"]
+    # an off-site target never matches a local id, not even the home page's (route "")
+    offsite = _anchor_redirect_findings({"guide/#old": "https://example.org#new"}, extra={"": _route("new")})
+    assert [f.split(":")[0] for f in offsite] == ["anchor-redirect-lost"]
     assert _anchor_redirect_findings({}, new_ids=("new", "old")) == []
     # a redirect to an id that no longer exists does not count
     checks = {f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "guide/#gone"}, new_ids=("other",))}

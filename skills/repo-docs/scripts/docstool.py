@@ -6033,11 +6033,13 @@ def source_url_baseline(corpus: Corpus) -> dict[str, Any]:
 def _anchor_reached(mapped: str, routes: dict[str, Any]) -> bool:
     """Whether an anchor redirect target is an id of a page of the site. A query string is not part
     of the route; the fragment counts as written or percent-decoded. A target that does not parse as
-    a URL reaches nothing, so the anchor is reported, never passed."""
+    a URL, or names a scheme or host, reaches nothing here, so the anchor is reported, never passed."""
     try:
         parts = urlsplit(mapped)
     except ValueError:
         return False
+    if parts.scheme or parts.netloc:
+        return False  # another site, or this one by absolute URL: not a route of the build
     ids = set(routes.get(parts.path, {}).get("ids", []))
     return parts.fragment in ids or unquote(parts.fragment) in ids
 
