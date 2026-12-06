@@ -73,9 +73,11 @@ the version, or marked so on GitHub) nor yanked on PyPI. Then:
   request that moves only other docs packages (zensical-ui, pymdown-extensions, Pygments) is an
   ordinary dependency update. Its CI runs the Zensical tests and `tests/test_zensical_pins.py`,
   which fails if the shipped text names a version the lock no longer has.
-- **Target published less than 7 days ago:** say so. Dependabot waits 7 days so that a broken
-  or compromised release can be yanked first (`.github/dependabot.yml`). Ask whether to take it
-  or the newest older release.
+- **Target published less than 7 days ago:** say so, with its date. Dependabot waits 7 days so
+  that a broken or compromised release can be yanked first (`.github/dependabot.yml`). Ask
+  whether to take it or the newest older release, naming that release and its date too. The
+  agreement covers only the release it names: an older release that is also under 7 days old
+  needs its own. If the release chosen equals the pin, Zensical is current: stop, as above.
 
 Then create the branch: `git switch -c chore/zensical-<target>`. If that name exists, add a
 suffix; never reuse an old branch.
@@ -117,11 +119,13 @@ and check it in step 4 rather than dropping it.
 ## 3. Save a baseline, then lock and vet the target
 
 Nothing has changed yet, so the working tree is the base. Build the plugin's site with the
-current lock and save its URL and anchor baseline:
+current lock and save its URL and anchor baseline. `<scratch>` is a new, empty directory outside
+the repository, made for this run (the session scratchpad, say): a build inside the repository
+would add files under its inputs, and `site-build` refuses an output directory that is not empty.
 
 ```sh
-uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py site-build --out <scratch>/before
-uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py check --scope docs --built <scratch>/before --save-baseline <scratch>/baseline.json
+uv run --project tools/docs --locked --no-build python -I skills/repo-docs/scripts/docstool.py site-build --out <scratch>/before
+uv run --project tools/docs --locked --no-build python -I skills/repo-docs/scripts/docstool.py check --scope docs --built <scratch>/before --save-baseline <scratch>/baseline.json
 python3 -I -c 'import json,sys; b=json.load(open(sys.argv[1])); print(b["generator_version"], b["dependencies"])' <scratch>/baseline.json
 ```
 
@@ -261,8 +265,8 @@ make validate-plugin
 Then compare the plugin's site with the baseline from step 3:
 
 ```sh
-uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py site-build --out <scratch>/after
-uv run --project tools/docs --locked python -I skills/repo-docs/scripts/docstool.py check --scope docs --built <scratch>/after --baseline <scratch>/baseline.json
+uv run --project tools/docs --locked --no-build python -I skills/repo-docs/scripts/docstool.py site-build --out <scratch>/after
+uv run --project tools/docs --locked --no-build python -I skills/repo-docs/scripts/docstool.py check --scope docs --built <scratch>/after --baseline <scratch>/baseline.json
 ```
 
 Every route, redirect, anchor and anchor redirect in the baseline must still resolve (an anchor
