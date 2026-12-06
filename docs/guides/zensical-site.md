@@ -2,7 +2,7 @@
 
 The zensical-site skill sets up, migrates, audits, upgrades and deploys
 [Zensical](https://zensical.org/) documentation sites. Everything it says about Zensical is
-written for and tested with Zensical 0.1.3, which it pins.
+written for and tested with Zensical 0.1.5, which it pins.
 
 ## A new site
 

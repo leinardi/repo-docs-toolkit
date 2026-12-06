@@ -368,7 +368,7 @@ Redirects: a moved published page gets one automatically in Zensical's
 `[project.plugins.redirects.redirect_maps]` or the MkDocs redirects plugin's `redirect_maps` (which
 must already be configured). Set `redirect_to` when the page moves to `internal/`: name the published page that took over its
 content, or the home page when none did. When the site has no page that fits, ask the owner
-(G1). In Zensical 0.1.3 the `redirect_maps` table works without any other redirects plugin
+(G1). In Zensical 0.1.5 the `redirect_maps` table works without any other redirects plugin
 setting. A split in a Zensical site adds anchor redirects for the moved
 headings.
 

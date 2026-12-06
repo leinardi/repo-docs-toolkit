@@ -71,7 +71,7 @@ lives in a published or root file.
 
 - A path or heading referenced by code, tests, generators, CI messages, CLI output, shipped binaries or other
   repositories stays put (or leaves a stub) regardless of classification; record it in the move plan.
-- Published pages never link into internal/ (`docstool check` reports it, and a Zensical 0.1.3 `--strict` build fails on it). Internal may link to published.
+- Published pages never link into internal/ (`docstool check` reports it, and a Zensical 0.1.5 `--strict` build fails on it). Internal may link to published.
 
 ## Defaults under uncertainty
 

@@ -175,7 +175,7 @@ Audit zensical.toml or mkdocs.yml for what Zensical ignores, misses or does diff
 
 Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 
-It is checked against Zensical 0.1.3 and warns when another version is installed.
+It is checked against Zensical 0.1.5 and warns when another version is installed.
 
 ## readme
 

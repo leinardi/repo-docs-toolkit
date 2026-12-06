@@ -16,7 +16,7 @@ update the shipped text rather than this record.
 
 | File | What it holds |
 | --- | --- |
-| [zensical.md](zensical.md) | Zensical 0.1.3 behaviour: configuration, defaults that surprise, strict mode, plugins, templates, deployment |
+| [zensical.md](zensical.md) | Zensical 0.1.5 behaviour: configuration, defaults that surprise, strict mode, plugins, templates, deployment |
 | [docs-collections.md](docs-collections.md) | What the gx52, bitgauge and monmux documentation showed: hazards, counts, slug facts |
 | [plugin-mechanisms.md](plugin-mechanisms.md) | Claude Code plugin, marketplace and skill mechanics; OpenCode and shared installs |
 | [readme-homepage.md](readme-homepage.md) | The README and homepage study behind the README lint targets and the landing page |

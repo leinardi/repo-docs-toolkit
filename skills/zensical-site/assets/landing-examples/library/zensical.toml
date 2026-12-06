@@ -1,4 +1,4 @@
-# Landing page example (tessellate) for Zensical 0.1.3, from the repo-docs-toolkit zensical-site skill.
+# Landing page example (tessellate) for Zensical 0.1.5, from the repo-docs-toolkit zensical-site skill.
 # Build: copy ../../overrides/ to overrides/ and ../../stylesheets/home.css to docs/stylesheets/,
 # then zensical build --strict --clean. tests/test_landing_build.py does the same.
 
@@ -31,7 +31,7 @@ features = [
   "navigation.tabs",
   "navigation.top",
   "search.highlight",
-  # Do not add search.suggest or search.share: Zensical 0.1.3 ignores both.
+  # Do not add search.suggest or search.share: Zensical 0.1.5 ignores both.
   # navigation.indexes does not work with toc.integrate; navigation.prune not with navigation.expand.
 ]
 
@@ -114,7 +114,7 @@ combine_header_slug = true
 custom_checkbox = true
 [project.markdown_extensions."pymdownx.tilde"]
 
-# Link and anchor checks in the build (the Zensical 0.1.3 defaults, written out).
+# Link and anchor checks in the build (the Zensical 0.1.5 defaults, written out).
 [project.validation]
 invalid_links = true
 invalid_link_anchors = true

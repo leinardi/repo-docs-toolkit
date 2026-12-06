@@ -1432,8 +1432,8 @@ class GitignoreSpec:
 # Site configuration: zensical.toml or mkdocs.yml
 # ---------------------------------------------------------------------------------------------
 
-# Zensical's built-in plugins (0.1.3); anything else in a config is silently ignored by it.
-KNOWN_ZENSICAL = "0.1.3"
+# Zensical's built-in plugins (0.1.5); anything else in a config is silently ignored by it.
+KNOWN_ZENSICAL = "0.1.5"
 # The anchor styles docstool emulates (slug --style; a site's toc.slugify maps to one of them).
 SLUG_STYLES = ("pymdownx-lower", "pymdownx-none", "python-markdown", "python-markdown-unicode")
 DEFAULT_EXCLUDES = GitignoreSpec(".*\n/templates/\n")
@@ -3242,7 +3242,7 @@ def walk_values(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
 # contrast
 # ---------------------------------------------------------------------------------------------
 
-# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.43).
+# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.44).
 SCHEME_BACKGROUNDS = {"default": "#ffffff", "slate": "#0b0c0f"}
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -3691,7 +3691,7 @@ def _readme_drift(report: Report, rel: str, home_rel: str, readme: dict[str, Any
 # site-audit
 # ---------------------------------------------------------------------------------------------
 
-# Plugins Zensical 0.1.3 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
+# Plugins Zensical 0.1.5 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
 # plugin entry is silently ignored. section-index is native, so its entry is ignored harmlessly.
 ZENSICAL_PLUGINS = frozenset(
     [
@@ -3702,6 +3702,7 @@ ZENSICAL_PLUGINS = frozenset(
         "callouts",
         "exclude",
         "gh-admonitions",
+        "git-authors",
         "git-revision-date-localized",
         "glightbox",
         "include-markdown",
@@ -3731,11 +3732,11 @@ ZENSICAL_PLUGINS = frozenset(
     ]
 )
 NATIVE_PLUGINS = frozenset({"section-index"})
-# Feature flags no template or script of zensical-ui 0.0.43 reads, and documented incompatible pairs.
+# Feature flags no template or script of zensical-ui 0.0.44 reads, and documented incompatible pairs.
 NOOP_FEATURES = frozenset({"search.suggest", "search.share"})
 INCOMPATIBLE_FEATURES = (("navigation.indexes", "toc.integrate"), ("navigation.prune", "navigation.expand"))
 SEARCH_OPTIONS = frozenset({"enabled", "separator"})
-# The [project.validation] checks Zensical 0.1.3 marks deprecated in their current form.
+# The [project.validation] checks Zensical 0.1.5 marks deprecated in their current form.
 DEPRECATED_VALIDATION = frozenset(
     {"unresolved_references", "unresolved_footnotes", "unused_definitions", "unused_footnotes", "shadowed_definitions", "shadowed_footnotes"}
 )
@@ -5785,6 +5786,41 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
         if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
+            enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
+            # only a plugin the generator runs reads the history (Zensical ignores the ones it lacks)
+            if enabled and (site.kind != "zensical" or canonical in ZENSICAL_PLUGINS):
+                # the same commit with another history depth builds differently: a stamp from one
+                # is stale for the other
+                inputs["git:shallow"] = _shallow_state(repo)
+                if inputs["git:shallow"] == "unknown" and repo.is_git:
+                    partial.append("git history: its shallow boundary could not be read")
+            if canonical == "git-authors" and enabled:
+                # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
+                # ignore_commits to the config file's directory (an absolute path replaces it)
+                def staged(rel: str | None, label: str, required: bool, plugin: str = name) -> None:
+                    real = repo.realpath(rel) if rel is not None else None
+                    if real is not None and real in repo.file_set:
+                        if not take(real) and real not in inputs:
+                            partial.append(f"plugin {plugin}: {label} could not be read")
+                    elif rel is None or real is None or required or (repo.root / rel).exists():
+                        partial.append(f"plugin {plugin}: {label} is not a file of the repository the build sees")
+
+                staged(".mailmap", ".mailmap", required=False)
+                # git also reads the mailmap that its configuration names (global config included)
+                for key in ("mailmap.file", "mailmap.blob"):
+                    configured = git(repo.root, "config", "--get", key) if repo.is_git else None
+                    if configured and configured.strip():
+                        partial.append(f"plugin {name}: git config {key} = {configured.strip()} is read outside the recorded inputs")
+                ignore = options_value.get("ignore_commits") if isinstance(options_value, dict) else None
+                if isinstance(ignore, str) and ignore:
+                    # resolved by the filesystem, as git opens it: a symlink before a .. segment is
+                    # followed first, and an absolute path replaces the config directory
+                    try:
+                        joined = repo.root / PurePosixPath(site.config or "").parent / ignore
+                        rel_ignore: str | None = joined.resolve().relative_to(repo.root.resolve()).as_posix()
+                    except (OSError, RuntimeError, ValueError):  # RuntimeError: a symlink loop
+                        rel_ignore = None
+                    staged(rel_ignore, f"ignore_commits {ignore}", required=True)
         elif canonical == "macros":
             module = options_value.get("module_name", "main") if isinstance(options_value, dict) else "main"
             if f"{module}.py" in repo.file_set or any(f.startswith(f"{module}/") for f in repo.files):
@@ -5868,17 +5904,26 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         if site.config is None or not {r.input: r for r in report.coverage}["config"].complete:
             raise UsageError("no readable zensical.toml or mkdocs.yml to build")
         generator = args.generator or ("zensical" if site.kind == "zensical" else "mkdocs")
+        lent_state = None
+        lent_commit = ""
         if repo.is_git and any("git-" in name for name in site.plugins):
             # git-revision-date-localized and similar plugins read the history: lend it to the staged
             # tree (read-only; the clone's own .git lives in the staging directory)
-            _lend_history(repo, source, commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip())
+            lent_commit = commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip()
+            _lend_history(repo, source, lent_commit)
+            if (source / ".git").is_dir():
+                # the history the generator gets, read once from the staged copy; the stamp, read
+                # from the repository after the build, must still name it
+                lent_state = _history_state(source, "HEAD", source / ".git")
         command = shlex.split(args.generator_cmd) if args.generator_cmd else [shutil.which(generator) or ""]
         if not command[0]:
             raise UsageError(f"{generator} is not installed: {GENERATOR_HINTS[generator]}")
         version_run = subprocess.run([*command, "--version"], capture_output=True, text=True, check=False, cwd=source)
         version = (version_run.stdout or version_run.stderr).strip().split("\n")[0] if version_run.returncode == 0 else "unknown"
         build = [*command, "build", "--strict", "--clean", "-f", site.config]
-        environment = {**os.environ, "NO_COLOR": "1"}
+        # no inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE may point the generator's git plugins at
+        # the live checkout instead of the staged tree and history the stamp describes
+        environment = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "NO_COLOR": "1"}
         result = subprocess.run(build, capture_output=True, text=True, check=False, cwd=source, env=environment)
         if result.returncode != 0:
             lines = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", result.stdout + result.stderr).strip().split("\n")
@@ -5896,6 +5941,15 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
             raise UsageError(f"{generator} build wrote no {site_dir}/ directory")
         # built_repo was listed before the history was lent, so --ref inputs are the archive's files
         inputs, partial = build_inputs(built_repo, site) if args.ref else build_inputs(repo, _reload_site(repo, args.generator == "mkdocs"))
+        if args.ref and "git:shallow" in inputs:
+            # the lent history is the repository's, which the archive's listing cannot see
+            inputs["git:shallow"] = _shallow_state(repo, commit)
+            if inputs["git:shallow"] == "unknown":
+                partial.append("git history: its shallow boundary could not be read")
+        if lent_commit and not args.ref and inputs.get("git:HEAD", lent_commit) != lent_commit:
+            raise UsageError("HEAD moved during the build (the generator read another commit); no stamp written: build again")
+        if lent_state is not None and inputs.get("git:shallow", lent_state) != lent_state:
+            raise UsageError("the repository's history changed during the build (fetch --deepen?); no stamp written: build again")
         out.mkdir(parents=True, exist_ok=True)
         shutil.copytree(built, out, dirs_exist_ok=True, symlinks=True)
     stamp = {
@@ -5917,6 +5971,32 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
     return []
 
 
+def _shallow_state(repo: Repo, commit: str | None = None) -> str:
+    """The history the git plugins read at commit (HEAD by default): false when complete,
+    true:<sha256> of the shallow boundary reachable from it when shallow (deepening that history
+    changes it, a boundary on unrelated history does not), unknown when git cannot say."""
+    return _history_state(repo.root, commit) if repo.is_git else "unknown"
+
+
+def _history_state(root: Path, commit: str | None = None, git_dir: Path | None = None) -> str:
+    """_shallow_state for the repository at root, or for the git directory git_dir (staging)."""
+    prefix = ["--git-dir", str(git_dir)] if git_dir is not None else []
+    state = (git(root, *prefix, "rev-parse", "--is-shallow-repository") or "").strip()
+    if state != "true":
+        return state or "unknown"
+    shallow = (git(root, *prefix, "rev-parse", "--path-format=absolute", "--git-path", "shallow") or "").strip()
+    reachable = git(root, *prefix, "rev-list", commit or "HEAD")
+    try:
+        # read as git reads it, through a symlink too
+        boundary = set(Path(shallow).read_text(encoding="ascii").split()) if shallow else None
+    except (OSError, UnicodeDecodeError):
+        boundary = None
+    if boundary is None or reachable is None:
+        return "unknown"
+    kept = sorted(boundary & set(reachable.split()))
+    return "true:" + hashlib.sha256("\n".join(kept).encode("ascii")).hexdigest()
+
+
 def _reload_site(repo: Repo, prefer_mkdocs: bool = False) -> Site:
     return load_site(repo, Report(command="site-build", root=str(repo.root)), prefer_mkdocs)
 
@@ -5935,13 +6015,25 @@ def _lend_history(repo: Repo, source: Path, commit: str) -> None:
     # No inherited GIT_DIR or GIT_WORK_TREE can point these at the real repository, no template
     # or hook from the user's configuration runs, and nothing outside source is written.
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    for command in (["init", "--quiet", "--template=", str(source)], ["--git-dir", str(git_dir), "update-ref", "--no-deref", "HEAD", commit]):
-        if command[0] == "--git-dir":
+    # read-tree fills only the staged index, so the generator sees the committed files as committed
+    # (git-authors asks git ls-files whether a page is committed)
+    commands = (
+        ["init", "--quiet", "--template=", str(source)],
+        ["--git-dir", str(git_dir), "update-ref", "--no-deref", "HEAD", commit],
+        ["--git-dir", str(git_dir), "read-tree", commit],
+    )
+    for command in commands:
+        if command[2:3] == ["update-ref"]:
             alternates = git_dir / "objects" / "info" / "alternates"
             alternates.write_text(str(Path(common.strip()) / "objects") + "\n", encoding="utf-8")
         run = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *command], capture_output=True, text=True, check=False, env=environment)
         if run.returncode != 0:
-            raise UsageError(f"git {command[0]} for the build's history failed: {run.stderr.strip()}")
+            raise UsageError(f"git {' '.join(command[2:3] or command[:1])} for the build's history failed: {run.stderr.strip()}")
+    # A shallow checkout stays shallow in the staged tree, so the generator sees the missing
+    # history (git-authors reports it) instead of a history that silently ends early
+    shallow = git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow")
+    if shallow and Path(shallow.strip()).is_file():
+        shutil.copyfile(shallow.strip(), git_dir / "shallow")
 
 
 def load_built(path: str, repo: Repo, site: Site) -> dict[str, Any]:
@@ -5957,6 +6049,9 @@ def load_built(path: str, repo: Repo, site: Site) -> dict[str, Any]:
         current = git(repo.root, "rev-parse", "--verify", "--quiet", str(stamp["ref"]) + "^{commit}") if repo.is_git else None
         if (current or "").strip() != stamp.get("commit"):
             raise UsageError(f"{path} was built from {stamp['ref']} at {stamp.get('commit')}, which now names another commit")
+        recorded = stamp.get("inputs", {}).get("git:shallow")
+        if recorded is not None and recorded != _shallow_state(repo, str(stamp.get("commit") or "")):
+            raise UsageError(f"{path} is stale: it was built from a history whose shallow state was {recorded}")
     else:
         # a MkDocs build read mkdocs.yml even where Zensical would read zensical.toml
         inputs, _ = build_inputs(repo, _reload_site(repo, prefer_mkdocs=True) if stamp.get("generator") == "mkdocs" else site)

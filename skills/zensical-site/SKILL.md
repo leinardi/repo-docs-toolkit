@@ -14,7 +14,7 @@ description: >-
 
 Zensical documentation sites: setting one up, migrating to it, publishing it on GitHub Pages,
 upgrading and auditing it, and giving it a landing page. Written for and tested with Zensical
-0.1.3; the template, the examples and every fact in the references are for that version.
+0.1.5; the template, the examples and every fact in the references are for that version.
 
 ## The checker
 
@@ -53,7 +53,7 @@ result they qualify is "partially verified", whatever the exit code.
 1. **Facts come from the repository and from Zensical itself.** Site name, URLs, branch, install
    commands and features come from the code, its config and its docs; a Zensical behaviour comes
    from the references here or the installed package. Anything else is `TODO(verify: ...)`.
-2. **Pin Zensical.** `zensical==0.1.3` in a uv project (`tools/docs/pyproject.toml` and its
+2. **Pin Zensical.** `zensical==0.1.5` in a uv project (`tools/docs/pyproject.toml` and its
    committed `uv.lock`), run through `uv run --locked`, locally and in CI
    ([config.md](references/config.md)).
 3. **`--strict` is not enough.** A strict build misses broken images, unsupported plugins, hooks

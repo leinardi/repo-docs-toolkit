@@ -101,7 +101,7 @@ and include the section by name in the showcase:
 
 The marker lines do not appear on the page. With the template's `check_paths = true`, a section
 name the file does not have fails the build; a missing end marker does not: the excerpt then runs
-to the end of the file (checked on Zensical 0.1.3 with pymdown-extensions 13.1.2). Formatters and
+to the end of the file (checked on Zensical 0.1.5 with pymdown-extensions 13.1.2). Formatters and
 linters see the markers as ordinary comments and can move or delete them. Put the end marker
 before the next top-level key, and after formatting the file rebuild with `--strict` and look at
 the excerpt on the built page.

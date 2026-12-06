@@ -2,7 +2,7 @@
 
 Read this when a project's Zensical version is bumped, when Dependabot or Renovate proposes a
 new one, or when the user asks whether an existing site is set up well. Facts are for Zensical
-0.1.3; `site-audit` reports a lock that pins another version (`zensical-version`).
+0.1.5; `site-audit` reports a lock that pins another version (`zensical-version`).
 
 ## Contents
 
@@ -114,7 +114,7 @@ the finding.
 | `validation-deprecated` | P3 | One of the six deprecated validation checks is on |
 | `exclude-internal` | P3 | No `docs/internal/` yet, but `exclude_docs` would publish one |
 | `search-option`, `yaml-python-name`, `codehilite` | P3 | Ignored options, legacy tags, a redundant extension |
-| `zensical-version` | P3 | The lock pins a version other than 0.1.3: this skill's facts may not hold for it; say so in the report |
+| `zensical-version` | P3 | The lock pins a version other than 0.1.5: this skill's facts may not hold for it; say so in the report |
 
 ## Upgrading Zensical
 
@@ -130,6 +130,13 @@ the finding.
 5. If the theme's HTML changed under `home.html` or `home.css` (a broken layout, a missing hero),
    stop: the landing page assets need a toolkit release first. Report it rather than patching
    them in the project.
+6. Check the changes that alter pages without breaking the build. Since Zensical 0.1.4, icon and
+   emoji shortcodes render with `aria-hidden="true"`, so a link whose only content is a shortcode
+   (`[:lucide-mail:](mailto:...)`) has no accessible name. Give it one with an attribute list,
+   `[:lucide-mail:](mailto:...){ aria-label="Email the maintainers" }`, or add visible text.
+   The attribute list needs `attr_list`: a `markdown_extensions` list replaces the defaults, so
+   add `[project.markdown_extensions.attr_list]` when the list leaves it out (in `mkdocs.yml`,
+   `- attr_list` under `markdown_extensions:`).
 
 ## Changes to watch
 

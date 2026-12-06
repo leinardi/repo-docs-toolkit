@@ -59,6 +59,20 @@ def test_the_clean_site_only_lacks_a_lock_and_ci(tmp_path: Path) -> None:
     assert code == 0, report["findings"]
 
 
+def test_git_authors_is_a_supported_plugin(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    _, report = docstool_json(repo, "site-audit")
+    assert not [f for f in report["findings"] if f["check"] == "plugin-unsupported"], report["findings"]
+    # control: the same config with a plugin Zensical lacks is reported
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-committers]\n", encoding="utf-8")
+    _, report = docstool_json(repo, "site-audit")
+    assert [f["message"] for f in report["findings"] if f["check"] == "plugin-unsupported"] == [
+        f"plugin git-committers is not supported by Zensical {KNOWN}; its configuration is silently ignored"
+    ]
+
+
 def test_a_uv_project_lock_pins_zensical(tmp_path: Path) -> None:
     repo = make_repo("clean", tmp_path)
     docs = repo / "tools" / "docs"
@@ -83,7 +97,7 @@ def test_a_uv_project_lock_pins_zensical(tmp_path: Path) -> None:
     assert [(f["check"], f["file"]) for f in report["findings"]] == [("zensical-version", "tools/docs/uv.lock")]
     # a git source carries no hashes: nothing is pinned, and the requirement is reported instead
     (docs / "uv.lock").write_text(
-        '[[package]]\nname = "zensical"\nversion = "0.1.3"\nsource = { git = "https://github.com/zensical/zensical" }\n', encoding="utf-8"
+        '[[package]]\nname = "zensical"\nversion = "0.1.5"\nsource = { git = "https://github.com/zensical/zensical" }\n', encoding="utf-8"
     )
     _, report = docstool_json(repo, "site-audit")
     assert report["data"]["locks"] == {}
@@ -109,12 +123,12 @@ def commit_all(repo: Path) -> None:
 
 def test_an_unpinned_requirement_is_reported_at_its_line(tmp_path: Path) -> None:
     repo = make_repo("clean", tmp_path)
-    (repo / "zensical-requirements.in").write_text("# the docs toolchain\nzensical>=0.1.3\n", encoding="utf-8")
+    (repo / "zensical-requirements.in").write_text("# the docs toolchain\nzensical>=0.1.5\n", encoding="utf-8")
     commit_all(repo)
     _, report = docstool_json(repo, "site-audit")
     lock = [f for f in report["findings"] if f["check"] == "lock"]
     assert [(f["file"], f["line"]) for f in lock] == [("zensical-requirements.in", 2)]
-    assert "zensical>=0.1.3" in lock[0]["message"]
+    assert "zensical>=0.1.5" in lock[0]["message"]
 
 
 def test_deprecated_validation_and_a_missing_internal_exclusion(tmp_path: Path) -> None:
