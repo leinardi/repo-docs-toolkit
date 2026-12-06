@@ -5786,10 +5786,11 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
         if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
-            # the same commit with full and with shallow history builds differently: a stamp from
-            # one is stale for the other
-            inputs["git:shallow"] = _shallow_state(repo)
             enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
+            if enabled:
+                # the same commit with another history depth builds differently: a stamp from one
+                # is stale for the other
+                inputs["git:shallow"] = _shallow_state(repo)
             if canonical == "git-authors" and enabled:
                 # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
                 # ignore_commits to the config file's directory (an absolute path replaces it)
@@ -5809,7 +5810,7 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                     try:
                         joined = repo.root / PurePosixPath(site.config or "").parent / ignore
                         rel_ignore: str | None = joined.resolve().relative_to(repo.root.resolve()).as_posix()
-                    except (OSError, ValueError):
+                    except (OSError, RuntimeError, ValueError):  # RuntimeError: a symlink loop
                         rel_ignore = None
                     staged(rel_ignore, f"ignore_commits {ignore}", required=True)
         elif canonical == "macros":
@@ -5948,9 +5949,14 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
 
 
 def _shallow_state(repo: Repo) -> str:
-    """Whether the history the git plugins read is shallow: true, false or unknown."""
-    state = git(repo.root, "rev-parse", "--is-shallow-repository") if repo.is_git else None
-    return (state or "unknown").strip()
+    """The history the git plugins read: false when complete, true:<sha256 of the shallow boundary>
+    when shallow (deepening the clone changes it), unknown when git cannot say."""
+    state = (git(repo.root, "rev-parse", "--is-shallow-repository") or "").strip() if repo.is_git else ""
+    if state != "true":
+        return state or "unknown"
+    shallow = (git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow") or "").strip()
+    digest = file_sha256(Path(shallow)) if shallow else None
+    return f"true:{digest}" if digest else "unknown"
 
 
 def _reload_site(repo: Repo, prefer_mkdocs: bool = False) -> Site:
