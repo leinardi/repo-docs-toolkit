@@ -6030,10 +6030,16 @@ def source_url_baseline(corpus: Corpus) -> dict[str, Any]:
     return {"routes": routes, "anchor_redirects": {}, "sitemap": [], "github": github}
 
 
-def _anchor_target(mapped: str) -> tuple[str, str]:
-    """The route and the id an anchor redirect leads to; a query string is not part of the route."""
-    parts = urlsplit(mapped)
-    return parts.path, unquote(parts.fragment)
+def _anchor_reached(mapped: str, routes: dict[str, Any]) -> bool:
+    """Whether an anchor redirect target is an id of a page of the site. A query string is not part
+    of the route; the fragment counts as written or percent-decoded. A target that does not parse as
+    a URL reaches nothing, so the anchor is reported, never passed."""
+    try:
+        parts = urlsplit(mapped)
+    except ValueError:
+        return False
+    ids = set(routes.get(parts.path, {}).get("ids", []))
+    return parts.fragment in ids or unquote(parts.fragment) in ids
 
 
 def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: Report, where: str) -> None:
@@ -6101,10 +6107,8 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
             if fragment in have:
                 continue
             mapped = anchors.get(f"{url}#{fragment}") or anchors.get(f"{final}#{fragment}")
-            if mapped:
-                target_page, target_id = _anchor_target(mapped)
-                if target_id in set(routes.get(target_page, {}).get("ids", [])):
-                    continue
+            if mapped and _anchor_reached(mapped, routes):
+                continue
             lost.append(fragment)
         if lost:
             report.add(
@@ -6130,10 +6134,8 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
         if final is not None and fragment in routes[final].get("ids", []):
             continue
         mapped = anchors.get(source) or (anchors.get(f"{final}#{fragment}") if final is not None else None)
-        if mapped:
-            target_page, target_id = _anchor_target(mapped)
-            if target_id in set(routes.get(target_page, {}).get("ids", [])):
-                continue
+        if mapped and _anchor_reached(mapped, routes):
+            continue
         report.add(
             Finding(
                 "anchor-redirect-lost",

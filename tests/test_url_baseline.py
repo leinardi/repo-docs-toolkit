@@ -144,6 +144,11 @@ def test_a_lost_anchor_redirect_is_reported() -> None:
 def test_a_kept_or_native_anchor_redirect_passes() -> None:
     assert _anchor_redirect_findings({"guide/#old": "guide/#new"}) == []
     assert _anchor_redirect_findings({"guide/#old": "guide/?lang=en#new"}) == []
+    # an id with a literal percent sign, and one written percent-encoded in the target
+    assert _anchor_redirect_findings({"guide/#old": "guide/#100%25"}, new_ids=("new", "100%25")) == []
+    assert _anchor_redirect_findings({"guide/#old": "guide/#caf%C3%A9"}, new_ids=("new", "café")) == []
+    # a target that is not a URL reaches nothing: reported, not passed and not a crash
+    assert [f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "http://[bad/#new"})] == ["anchor-redirect-lost"]
     assert _anchor_redirect_findings({}, new_ids=("new", "old")) == []
     # a redirect to an id that no longer exists does not count
     checks = {f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "guide/#gone"}, new_ids=("other",))}
