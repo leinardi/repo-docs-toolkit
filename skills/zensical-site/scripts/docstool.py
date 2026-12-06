@@ -5806,6 +5806,11 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                         partial.append(f"plugin {plugin}: {label} is not a file of the repository the build sees")
 
                 staged(".mailmap", ".mailmap", required=False)
+                # git also reads the mailmap that its configuration names (global config included)
+                for key in ("mailmap.file", "mailmap.blob"):
+                    configured = git(repo.root, "config", "--get", key) if repo.is_git else None
+                    if configured and configured.strip():
+                        partial.append(f"plugin {name}: git config {key} = {configured.strip()} is read outside the recorded inputs")
                 ignore = options_value.get("ignore_commits") if isinstance(options_value, dict) else None
                 if isinstance(ignore, str) and ignore:
                     # resolved by the filesystem, as git opens it: a symlink before a .. segment is
@@ -5900,10 +5905,12 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
             raise UsageError("no readable zensical.toml or mkdocs.yml to build")
         generator = args.generator or ("zensical" if site.kind == "zensical" else "mkdocs")
         lent_state = None
+        lent_commit = ""
         if repo.is_git and any("git-" in name for name in site.plugins):
             # git-revision-date-localized and similar plugins read the history: lend it to the staged
             # tree (read-only; the clone's own .git lives in the staging directory)
-            _lend_history(repo, source, commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip())
+            lent_commit = commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip()
+            _lend_history(repo, source, lent_commit)
             if (source / ".git").is_dir():
                 # the history the generator gets, read once from the staged copy; the stamp, read
                 # from the repository after the build, must still name it
@@ -5937,6 +5944,8 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
             inputs["git:shallow"] = _shallow_state(repo, commit)
             if inputs["git:shallow"] == "unknown":
                 partial.append("git history: its shallow boundary could not be read")
+        if lent_commit and not args.ref and inputs.get("git:HEAD", lent_commit) != lent_commit:
+            raise UsageError("HEAD moved during the build (the generator read another commit); no stamp written: build again")
         if lent_state is not None and inputs.get("git:shallow", lent_state) != lent_state:
             raise UsageError("the repository's history changed during the build (fetch --deepen?); no stamp written: build again")
         out.mkdir(parents=True, exist_ok=True)

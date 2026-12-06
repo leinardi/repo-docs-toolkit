@@ -576,6 +576,43 @@ def test_a_git_plugin_zensical_ignores_records_no_history(tmp_path: Path) -> Non
     assert "git:shallow" not in stamp["inputs"]
 
 
+def test_a_configured_mailmap_file_is_incomplete(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    outside = tmp_path / "people.mailmap"
+    outside.write_text("Jane Doe <jane@example.org> <old@example.org>\n", encoding="utf-8")
+    git(repo, "config", "mailmap.file", str(outside))
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode in (0, 3), result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["dependencies"] != "complete"
+    assert any("mailmap.file" in reason for reason in stamp["unknown_dependencies"])
+
+
+def test_head_that_moves_during_the_build_writes_no_stamp(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(
+        tmp_path,
+        "if sys.argv[1:2] == ['build']:\n"
+        f"    subprocess.run(['git', '-C', {str(repo)!r}, '-c', 'user.name=T', '-c', 'user.email=t@example.org', 'commit', '-q', '--allow-empty', '-m', 'moved'], check=True)\n"
+        "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n",
+    )
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 2, result.stdout
+    assert "HEAD moved" in result.stderr
+    assert not (out / ".docstool-build.json").exists()
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"
