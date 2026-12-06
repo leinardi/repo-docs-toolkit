@@ -188,6 +188,25 @@ def test_a_real_zensical_build(tmp_path: Path) -> None:
     assert "install" in routes["guide/"]["ids"]
 
 
+@pytest.mark.zensical
+def test_a_real_zensical_build_with_git_authors(tmp_path: Path) -> None:
+    if shutil.which("zensical") is None:
+        if os.environ.get("DOCSTOOL_REQUIRE_ZENSICAL"):
+            pytest.fail("zensical is not installed but DOCSTOOL_REQUIRE_ZENSICAL is set")
+        pytest.skip("zensical is not installed")
+    repo = make_repo("clean", tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    # git-authors asks git whether each page is committed: the staged index must say so
+    for extra in ((), ("--ref", "HEAD")):
+        out = tmp_path / f"out{len(extra)}"
+        result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--format", "json", *extra)
+        assert result.returncode == 0, result.stderr
+        assert (out / "guide" / "index.html").is_file()
+
+
 def _real_build(repo: Path, out: Path) -> None:
     result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--format", "json")
     assert result.returncode == 0, result.stderr
@@ -518,6 +537,7 @@ def test_an_unreadable_shallow_boundary_is_incomplete(tmp_path: Path, monkeypatc
     git(repo, "commit", "-q", "-m", "authors")
     module = load_module("docstool_shallow_unknown", DOCSTOOL)
     monkeypatch.setattr(module, "_shallow_state", lambda repo, commit=None: "unknown")
+    monkeypatch.setattr(module, "_history_state", lambda root, commit=None, git_dir=None: "unknown")
     gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
     out = tmp_path / "out"
     module.main(["site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen])
@@ -532,8 +552,9 @@ def test_history_that_changes_during_the_build_writes_no_stamp(tmp_path: Path, m
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "authors")
     module = load_module("docstool_shallow_race", DOCSTOOL)
-    states = iter(["true:" + "a" * 64])
-    monkeypatch.setattr(module, "_shallow_state", lambda repo, commit=None: next(states, "true:" + "b" * 64))
+    # the staged copy saw one boundary, the repository names another after the build
+    monkeypatch.setattr(module, "_history_state", lambda root, commit=None, git_dir=None: "true:" + "a" * 64)
+    monkeypatch.setattr(module, "_shallow_state", lambda repo, commit=None: "true:" + "b" * 64)
     gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
     out = tmp_path / "out"
     code = module.main(["site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen])

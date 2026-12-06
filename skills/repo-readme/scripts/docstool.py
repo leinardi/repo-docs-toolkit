@@ -5902,10 +5902,12 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         lent_state = None
         if repo.is_git and any("git-" in name for name in site.plugins):
             # git-revision-date-localized and similar plugins read the history: lend it to the staged
-            # tree (read-only; the clone's own .git lives in the staging directory). The boundary
-            # seen now is the one the generator gets; the stamp must still name it afterwards.
-            lent_state = _shallow_state(repo, commit)
+            # tree (read-only; the clone's own .git lives in the staging directory)
             _lend_history(repo, source, commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip())
+            if (source / ".git").is_dir():
+                # the history the generator gets, read once from the staged copy; the stamp, read
+                # from the repository after the build, must still name it
+                lent_state = _history_state(source, "HEAD", source / ".git")
         command = shlex.split(args.generator_cmd) if args.generator_cmd else [shutil.which(generator) or ""]
         if not command[0]:
             raise UsageError(f"{generator} is not installed: {GENERATOR_HINTS[generator]}")
@@ -5962,11 +5964,17 @@ def _shallow_state(repo: Repo, commit: str | None = None) -> str:
     """The history the git plugins read at commit (HEAD by default): false when complete,
     true:<sha256> of the shallow boundary reachable from it when shallow (deepening that history
     changes it, a boundary on unrelated history does not), unknown when git cannot say."""
-    state = (git(repo.root, "rev-parse", "--is-shallow-repository") or "").strip() if repo.is_git else ""
+    return _history_state(repo.root, commit) if repo.is_git else "unknown"
+
+
+def _history_state(root: Path, commit: str | None = None, git_dir: Path | None = None) -> str:
+    """_shallow_state for the repository at root, or for the git directory git_dir (staging)."""
+    prefix = ["--git-dir", str(git_dir)] if git_dir is not None else []
+    state = (git(root, *prefix, "rev-parse", "--is-shallow-repository") or "").strip()
     if state != "true":
         return state or "unknown"
-    shallow = (git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow") or "").strip()
-    reachable = git(repo.root, "rev-list", commit or "HEAD")
+    shallow = (git(root, *prefix, "rev-parse", "--path-format=absolute", "--git-path", "shallow") or "").strip()
+    reachable = git(root, *prefix, "rev-list", commit or "HEAD")
     try:
         # read as git reads it, through a symlink too
         boundary = set(Path(shallow).read_text(encoding="ascii").split()) if shallow else None
@@ -5996,13 +6004,20 @@ def _lend_history(repo: Repo, source: Path, commit: str) -> None:
     # No inherited GIT_DIR or GIT_WORK_TREE can point these at the real repository, no template
     # or hook from the user's configuration runs, and nothing outside source is written.
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    for command in (["init", "--quiet", "--template=", str(source)], ["--git-dir", str(git_dir), "update-ref", "--no-deref", "HEAD", commit]):
-        if command[0] == "--git-dir":
+    # read-tree fills only the staged index, so the generator sees the committed files as committed
+    # (git-authors asks git ls-files whether a page is committed)
+    commands = (
+        ["init", "--quiet", "--template=", str(source)],
+        ["--git-dir", str(git_dir), "update-ref", "--no-deref", "HEAD", commit],
+        ["--git-dir", str(git_dir), "read-tree", commit],
+    )
+    for command in commands:
+        if command[2:3] == ["update-ref"]:
             alternates = git_dir / "objects" / "info" / "alternates"
             alternates.write_text(str(Path(common.strip()) / "objects") + "\n", encoding="utf-8")
         run = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *command], capture_output=True, text=True, check=False, env=environment)
         if run.returncode != 0:
-            raise UsageError(f"git {command[0]} for the build's history failed: {run.stderr.strip()}")
+            raise UsageError(f"git {' '.join(command[2:3] or command[:1])} for the build's history failed: {run.stderr.strip()}")
     # A shallow checkout stays shallow in the staged tree, so the generator sees the missing
     # history (git-authors reports it) instead of a history that silently ends early
     shallow = git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow")
