@@ -486,6 +486,75 @@ def test_an_ignore_commits_symlink_loop_is_incomplete_not_a_crash(tmp_path: Path
     assert stamp["dependencies"] != "complete"
 
 
+def test_a_shallow_boundary_on_unrelated_history_keeps_the_build_fresh(tmp_path: Path) -> None:
+    origin = site_repo(tmp_path)
+    config = origin / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "authors")
+    git(origin, "switch", "-q", "-c", "other")
+    for index in range(3):
+        git(origin, "commit", "-q", "--allow-empty", "-m", f"other {index}")
+    git(origin, "switch", "-q", "-")
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", "--no-single-branch", origin.resolve().as_uri(), str(clone)], check=True, capture_output=True
+    )
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(clone), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    shallow_before = (clone / ".git" / "shallow").read_text(encoding="ascii")
+    subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--depth", "3", "origin", "other"], check=True, capture_output=True)
+    assert (clone / ".git" / "shallow").read_text(encoding="ascii") != shallow_before
+    assert docstool_code(clone, "check", "--built", str(out)) in (0, 1)
+
+
+def test_an_unreadable_shallow_boundary_is_incomplete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    module = load_module("docstool_shallow_unknown", DOCSTOOL)
+    monkeypatch.setattr(module, "_shallow_state", lambda repo, commit=None: "unknown")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    module.main(["site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen])
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["dependencies"] != "complete"
+
+
+def test_history_that_changes_during_the_build_writes_no_stamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    module = load_module("docstool_shallow_race", DOCSTOOL)
+    states = iter(["true:" + "a" * 64])
+    monkeypatch.setattr(module, "_shallow_state", lambda repo, commit=None: next(states, "true:" + "b" * 64))
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    code = module.main(["site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen])
+    assert code == 2
+    assert not (out / ".docstool-build.json").exists()
+
+
+def test_a_git_plugin_zensical_ignores_records_no_history(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-committers]\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "committers")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert "git:shallow" not in stamp["inputs"]
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"

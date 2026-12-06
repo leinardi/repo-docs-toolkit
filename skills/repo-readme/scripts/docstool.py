@@ -5787,10 +5787,13 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
             enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
-            if enabled:
+            # only a plugin the generator runs reads the history (Zensical ignores the ones it lacks)
+            if enabled and (site.kind != "zensical" or canonical in ZENSICAL_PLUGINS):
                 # the same commit with another history depth builds differently: a stamp from one
                 # is stale for the other
                 inputs["git:shallow"] = _shallow_state(repo)
+                if inputs["git:shallow"] == "unknown" and repo.is_git:
+                    partial.append("git history: its shallow boundary could not be read")
             if canonical == "git-authors" and enabled:
                 # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
                 # ignore_commits to the config file's directory (an absolute path replaces it)
@@ -5896,9 +5899,12 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         if site.config is None or not {r.input: r for r in report.coverage}["config"].complete:
             raise UsageError("no readable zensical.toml or mkdocs.yml to build")
         generator = args.generator or ("zensical" if site.kind == "zensical" else "mkdocs")
+        lent_state = None
         if repo.is_git and any("git-" in name for name in site.plugins):
             # git-revision-date-localized and similar plugins read the history: lend it to the staged
-            # tree (read-only; the clone's own .git lives in the staging directory)
+            # tree (read-only; the clone's own .git lives in the staging directory). The boundary
+            # seen now is the one the generator gets; the stamp must still name it afterwards.
+            lent_state = _shallow_state(repo, commit)
             _lend_history(repo, source, commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip())
         command = shlex.split(args.generator_cmd) if args.generator_cmd else [shutil.which(generator) or ""]
         if not command[0]:
@@ -5926,7 +5932,11 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         inputs, partial = build_inputs(built_repo, site) if args.ref else build_inputs(repo, _reload_site(repo, args.generator == "mkdocs"))
         if args.ref and "git:shallow" in inputs:
             # the lent history is the repository's, which the archive's listing cannot see
-            inputs["git:shallow"] = _shallow_state(repo)
+            inputs["git:shallow"] = _shallow_state(repo, commit)
+            if inputs["git:shallow"] == "unknown":
+                partial.append("git history: its shallow boundary could not be read")
+        if lent_state is not None and inputs.get("git:shallow", lent_state) != lent_state:
+            raise UsageError("the repository's history changed during the build (fetch --deepen?); no stamp written: build again")
         out.mkdir(parents=True, exist_ok=True)
         shutil.copytree(built, out, dirs_exist_ok=True, symlinks=True)
     stamp = {
@@ -5948,15 +5958,24 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
     return []
 
 
-def _shallow_state(repo: Repo) -> str:
-    """The history the git plugins read: false when complete, true:<sha256 of the shallow boundary>
-    when shallow (deepening the clone changes it), unknown when git cannot say."""
+def _shallow_state(repo: Repo, commit: str | None = None) -> str:
+    """The history the git plugins read at commit (HEAD by default): false when complete,
+    true:<sha256> of the shallow boundary reachable from it when shallow (deepening that history
+    changes it, a boundary on unrelated history does not), unknown when git cannot say."""
     state = (git(repo.root, "rev-parse", "--is-shallow-repository") or "").strip() if repo.is_git else ""
     if state != "true":
         return state or "unknown"
     shallow = (git(repo.root, "rev-parse", "--path-format=absolute", "--git-path", "shallow") or "").strip()
-    digest = file_sha256(Path(shallow)) if shallow else None
-    return f"true:{digest}" if digest else "unknown"
+    reachable = git(repo.root, "rev-list", commit or "HEAD")
+    try:
+        # read as git reads it, through a symlink too
+        boundary = set(Path(shallow).read_text(encoding="ascii").split()) if shallow else None
+    except (OSError, UnicodeDecodeError):
+        boundary = None
+    if boundary is None or reachable is None:
+        return "unknown"
+    kept = sorted(boundary & set(reachable.split()))
+    return "true:" + hashlib.sha256("\n".join(kept).encode("ascii")).hexdigest()
 
 
 def _reload_site(repo: Repo, prefer_mkdocs: bool = False) -> Site:
@@ -6005,7 +6024,7 @@ def load_built(path: str, repo: Repo, site: Site) -> dict[str, Any]:
         if (current or "").strip() != stamp.get("commit"):
             raise UsageError(f"{path} was built from {stamp['ref']} at {stamp.get('commit')}, which now names another commit")
         recorded = stamp.get("inputs", {}).get("git:shallow")
-        if recorded is not None and recorded != _shallow_state(repo):
+        if recorded is not None and recorded != _shallow_state(repo, str(stamp.get("commit") or "")):
             raise UsageError(f"{path} is stale: it was built from a history whose shallow state was {recorded}")
     else:
         # a MkDocs build read mkdocs.yml even where Zensical would read zensical.toml
