@@ -134,6 +134,8 @@ the finding.
    emoji shortcodes render with `aria-hidden="true"`, so a link whose only content is a shortcode
    (`[:lucide-mail:](mailto:...)`) has no accessible name. Give it one with an attribute list,
    `[:lucide-mail:](mailto:...){ aria-label="Email the maintainers" }`, or add visible text.
+   The attribute list needs `attr_list`: a `markdown_extensions` list replaces the defaults, so
+   add `[project.markdown_extensions.attr_list]` when the list leaves it out.
 
 ## Changes to watch
 
