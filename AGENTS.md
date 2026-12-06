@@ -3,7 +3,9 @@
 Project authority for `repo-docs-toolkit`. Read this before changing anything here.
 
 For **how to review** a change to this repo, use the `adversarial-review` skill in
-`.agents/skills/`. It owns the review procedure and the review checklist.
+`.agents/skills/`. It owns the review procedure and the review checklist. To move the toolkit to a
+newer Zensical, use the `zensical-upgrade` skill there: it owns the changelog review, the fact
+rechecks and the version bump.
 
 ## What this is
 
@@ -60,6 +62,7 @@ breaks a reference.
 | `skills/*/references/*.md` | Topic references loaded on demand. |
 | `skills/repo-docs/scripts/docstool.py` | The canonical checker; copied into the other skills. |
 | `skills/zensical-site/scripts/screenshots.py` | The landing page's review screenshots (Playwright); not vendored. |
+| `.agents/skills/` | Maintainer skills for this repo (`adversarial-review`, `zensical-upgrade`); not shipped. |
 | `scripts/sync-vendored.py` | Writes (`make sync-vendored`) and checks (`--check`) the copies. |
 | `scripts/sync_pins.py` | `make sync-pins`: copies the `requirements-dev.txt` pins into `.pre-commit-config.yaml`; `tests/test_pins.py` fails on drift. |
 | `tests/` | pytest suite: docstool, the vendored copies, the skill lint, the release bump. |

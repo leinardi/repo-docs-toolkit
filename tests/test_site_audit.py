@@ -29,7 +29,9 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from conftest import docstool_json, git, make_repo
+from conftest import DOCSTOOL, docstool_json, git, load_module, make_repo
+
+KNOWN = load_module("docstool_site_audit", DOCSTOOL).KNOWN_ZENSICAL
 
 
 def checks(repo: Path) -> set[str]:
@@ -50,7 +52,7 @@ def test_mkdocs_site_planted_problems(tmp_path: Path) -> None:
 
 def test_the_clean_site_only_lacks_a_lock_and_ci(tmp_path: Path) -> None:
     repo = make_repo("clean", tmp_path)
-    (repo / "zensical-requirements.txt").write_text("zensical==0.1.3 \\\n    --hash=sha256:00\n", encoding="utf-8")
+    (repo / "zensical-requirements.txt").write_text(f"zensical=={KNOWN} \\\n    --hash=sha256:00\n", encoding="utf-8")
     (repo / ".github" / "workflows").mkdir(parents=True)
     (repo / ".github" / "workflows" / "docs.yaml").write_text("jobs:\n  b:\n    steps:\n      - run: zensical build --strict\n", encoding="utf-8")
     code, report = docstool_json(repo, "site-audit")
@@ -61,21 +63,22 @@ def test_a_uv_project_lock_pins_zensical(tmp_path: Path) -> None:
     repo = make_repo("clean", tmp_path)
     docs = repo / "tools" / "docs"
     docs.mkdir(parents=True)
-    (docs / "pyproject.toml").write_text('[project]\nname = "docs"\nversion = "0"\ndependencies = ["zensical==0.1.3"]\n', encoding="utf-8")
+    (docs / "pyproject.toml").write_text(f'[project]\nname = "docs"\nversion = "0"\ndependencies = ["zensical=={KNOWN}"]\n', encoding="utf-8")
     lock = (
         '[[package]]\nname = "zensical"\nversion = "{}"\nsource = {{ registry = "https://pypi.org/simple" }}\n'
         'wheels = [\n    {{ url = "https://files.pythonhosted.org/z.whl", hash = "sha256:00" }},\n]\n'
     )
-    (docs / "uv.lock").write_text(lock.format("0.1.3"), encoding="utf-8")
+    (docs / "uv.lock").write_text(lock.format(KNOWN), encoding="utf-8")
     (repo / ".github" / "workflows").mkdir(parents=True)
     (repo / ".github" / "workflows" / "docs.yaml").write_text(
         "jobs:\n  b:\n    steps:\n      - run: uv run --project tools/docs --locked zensical build --strict --clean\n", encoding="utf-8"
     )
     code, report = docstool_json(repo, "site-audit")
     assert code == 0, report["findings"]
-    assert report["data"]["locks"] == {"tools/docs/uv.lock": "0.1.3"}
+    assert report["data"]["locks"] == {"tools/docs/uv.lock": KNOWN}
     # another version in the lock is reported against the one docstool was checked with
-    (docs / "uv.lock").write_text(lock.format("0.2.0"), encoding="utf-8")
+    other = f"{KNOWN}.1"  # differs from KNOWN, whatever KNOWN is
+    (docs / "uv.lock").write_text(lock.format(other), encoding="utf-8")
     _, report = docstool_json(repo, "site-audit")
     assert [(f["check"], f["file"]) for f in report["findings"]] == [("zensical-version", "tools/docs/uv.lock")]
     # a git source carries no hashes: nothing is pinned, and the requirement is reported instead

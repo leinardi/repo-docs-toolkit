@@ -1,7 +1,7 @@
 """Every place that names the Zensical version the toolkit is tested with agrees on it.
 
 Dependabot bumps tools/docs; this test then fails until docstool's KNOWN_ZENSICAL, the skill's
-shipped asset and its text move with it (skills/zensical-site/references/upgrade-and-audit.md).
+shipped asset and its text move with it (the zensical-upgrade skill in .agents/skills/).
 """
 
 #
@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 import tomllib
 
+import pytest
 from conftest import DOCSTOOL, REPO_ROOT, load_module
 
 docstool = load_module("docstool_pins", DOCSTOOL)
@@ -54,6 +55,90 @@ def test_the_lock_resolves_known_zensical() -> None:
     lock = tomllib.loads((REPO_ROOT / "tools/docs/uv.lock").read_text(encoding="utf-8"))
     versions = [p["version"] for p in lock["package"] if p["name"] == "zensical"]
     assert versions == [KNOWN]
+
+
+def _lock_versions(name: str) -> set[str]:
+    lock = tomllib.loads((REPO_ROOT / "tools/docs/uv.lock").read_text(encoding="utf-8"))
+    versions = {str(p["version"]) for p in lock["package"] if p["name"] == name}
+    assert versions, f"tools/docs/uv.lock does not resolve {name}"
+    return versions
+
+
+# What ships and the plugin's own site; docs/internal/ holds dated records of older versions.
+NAMED_VERSION_FILES = ("skills/**/*", "docs/**/*", "zensical.toml", "README.md")
+NAMED_VERSION_SUFFIXES = {".md", ".toml", ".html", ".css", ".py", ".yaml"}
+# A statement of a tested version: "Zensical 0.1.3", "zensical-ui 0.0.43", "zensical==0.1.3" or
+# "pymdown-extensions 13.1.2", in any Markdown form ("`Zensical` 0.1.3", "**Zensical 0.1.3**") and
+# across a soft line break, also inside a wrapped comment or quote. Markup and the comment or quote
+# marker that opens a line are stripped first; they never hold a newline, so line numbers hold.
+NAMED_VERSION = re.compile(r"\b(zensical(?:-ui)?|pymdown-extensions)(?:\s+v?|\s*==\s*)(\d+\.\d+(?:\.\d+)?)\b", re.IGNORECASE)
+# History, not a claim about the tested version: "since Zensical 0.1.4", "added in Zensical 0.1.5".
+HISTORY = re.compile(
+    r"\b(?:since|before|until|prior to|older than|(?:added|changed|removed|deprecated|introduced|fixed|renamed) in)\s+$", re.IGNORECASE
+)
+MARKUP = re.compile(r"[`*]")
+LINE_MARKER = re.compile(r"^[ \t]*(?:#+|>+|//)[ \t]?", re.MULTILINE)
+
+
+def stale_mentions(text: str, expected: dict[str, set[str]]) -> list[str]:
+    """The version statements in text that name something other than the expected versions."""
+    plain = MARKUP.sub("", LINE_MARKER.sub("", text))
+    stale = []
+    for match in NAMED_VERSION.finditer(plain):
+        name, version = match.group(1).lower(), match.group(2)
+        if version not in expected[name] and not HISTORY.search(plain[: match.start()]):
+            stale.append(f"{plain.count(chr(10), 0, match.start()) + 1}: {' '.join(match.group(0).split())}")
+    return stale
+
+
+EXPECTED_SAMPLE = {"zensical": {"1.2.3"}, "zensical-ui": {"0.0.9"}, "pymdown-extensions": {"10.1", "11.0.1"}}
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Tested with Zensical 1.2.2.", "1: Zensical 1.2.2"),
+        ("Tested with `Zensical` `1.2.2`.", "1: Zensical 1.2.2"),
+        ("Tested with **Zensical 1.2.2**.", "1: Zensical 1.2.2"),
+        ("pin `zensical==1.2.2`", "1: zensical==1.2.2"),
+        ('dependencies = ["zensical == 1.2.2"]', "1: zensical == 1.2.2"),
+        ("theme from zensical-ui 0.0.8", "1: zensical-ui 0.0.8"),
+        ("Zensical v1.2.2 renamed the key", "1: Zensical v1.2.2"),
+        ("checked with pymdown-extensions 11.0", "1: pymdown-extensions 11.0"),
+        ("Intro.\n\nThis page is tested with Zensical\n1.2.2 and nothing else.", "3: Zensical 1.2.2"),
+        ("# Plugins Zensical\n# 1.2.2 implements", "1: Zensical 1.2.2"),
+        ("> Tested with `Zensical`\n> 1.2.2.", "1: Zensical 1.2.2"),
+    ],
+)
+def test_a_stale_version_statement_is_found(text: str, found: str) -> None:
+    assert stale_mentions(text, EXPECTED_SAMPLE) == [found]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Tested with `Zensical` 1.2.3, zensical-ui 0.0.9 and pymdown-extensions 11.0.1.",
+        "Supported since Zensical 1.2.0.",
+        "Supported since\nZensical 1.2.0.",
+        "The key was renamed in Zensical 1.1.0; before `Zensical 1.0.0` it did not exist.",
+        "Deprecated in zensical-ui 0.0.5.",
+        "zensical>=1.0.0 is a range, not a pin",
+    ],
+)
+def test_the_current_version_and_explicit_history_pass(text: str) -> None:
+    assert stale_mentions(text, EXPECTED_SAMPLE) == []
+
+
+def test_every_named_zensical_version_is_the_known_one() -> None:
+    """A bump that leaves "Zensical <old>" in a reference, asset comment or page fails here."""
+    expected = {name: _lock_versions(name) for name in ("zensical-ui", "pymdown-extensions")} | {"zensical": {KNOWN}}
+    stale = []
+    for pattern in NAMED_VERSION_FILES:
+        for path in sorted(REPO_ROOT.glob(pattern)):
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if path.is_file() and not rel.startswith("docs/internal/") and path.suffix in NAMED_VERSION_SUFFIXES:
+                stale += [f"{rel}:{hit}" for hit in stale_mentions(path.read_text(encoding="utf-8"), expected)]
+    assert not stale, f"expected {expected}: {stale}"
 
 
 def test_the_skill_text_names_known_zensical() -> None:

@@ -60,7 +60,7 @@ updates:
   # tools/docs/uv.lock: the Zensical that builds the site and runs the zensical, landing and a11y
   # tests. Its own pull request, outside dev-tools: the skills' Zensical claims and KNOWN_ZENSICAL in
   # docstool.py were checked against the pinned version, so merging a bump means re-checking them
-  # (skills/zensical-site/references/upgrade-and-audit.md).
+  # (the zensical-upgrade skill in .agents/skills/).
   - package-ecosystem: "uv"
     directory: "/tools/docs"
     schedule:
