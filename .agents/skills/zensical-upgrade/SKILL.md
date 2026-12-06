@@ -54,7 +54,9 @@ working tree would give the wrong old version.
 
 - **A pull request that bumps the lock**: the base is its `baseRefOid`
   (`gh pr view <n> --json baseRefOid,files`). The pull request must change nothing but
-  `tools/docs/pyproject.toml` and `tools/docs/uv.lock`, as Dependabot's do. Steps 3 and 7 run
+  `tools/docs/uv.lock` and, in `tools/docs/pyproject.toml`, the `zensical==` pin
+  (`git diff <base> -- tools/docs/pyproject.toml`), as Dependabot's do. Check this before any
+  `uv` command: resolving a project can run its build backends. Steps 3 and 7 run
   the branch's docstool, tests and make targets, so any other change is code from that author
   that would run with your permissions: stop and ask the owner instead.
 - **An upgrade resumed**: a branch that already carries bump commits from an earlier,
@@ -64,8 +66,8 @@ working tree would give the wrong old version.
   and have them confirm the commit the branch started from before building any baseline.
   Never infer the base alone, and never take `HEAD`: the bumped lock would become the baseline
   and step 7 would pass without having compared anything. Run steps 1 and 2 again, which only
-  read, unless `<scratch>/changes.md` survived and still names this target; then continue from
-  step 3.
+  read, unless `<scratch>/changes.md` survived and ends with the line step 2 writes when it
+  finishes (`Review complete: <old> to <target>`) for this target; then continue from step 3.
 - **An upgrade you start**: the base is `HEAD` when you start (`git rev-parse HEAD`), recorded
   before anything changes in `<scratch>/upgrade.md` (and in the pull request description once
   there is one), on `main` or any other branch. Never use a merge base with
@@ -131,7 +133,9 @@ turning it on.
 | None | Touches nothing here | Windows-only fixes, Docker image, CI of Zensical itself |
 
 Name the toolkit file or constant each non-None entry touches. When unsure, add Fact to an entry
-and check it in step 4 rather than dropping it.
+and check it in step 4 rather than dropping it. When every note is read, including those of the
+packages the new lock moved, end the file with `Review complete: <old> to <target>`. A resumed run
+trusts the file only with that line.
 
 ## 3. Save a baseline, then lock the target
 
@@ -162,10 +166,13 @@ uv lock --project tools/docs --upgrade-package zensical
 **Age check, on the lock that will be installed, before anything installs or builds with it.**
 Every `[[package]]` entry of `tools/docs/uv.lock` that differs from the base's
 (`git diff <base> -- tools/docs/uv.lock`) counts, whether this run wrote it or the branch
-brought it: a new version, a new source or new hashes for the same version. Dependabot's cooldown
+brought it: a new version, a new source or new hashes for the same version. The docs project's
+own entry (`source = { virtual = "." }`) is not installed: its only expected change is the
+`zensical` requirement, and any other change to it stops the run. Dependabot's cooldown
 covers only its own updates; a lock from anyone else is vetted here or nowhere.
 
-- A source other than `registry = "https://pypi.org/simple"`: stop and ask.
+- A source other than `registry = "https://pypi.org/simple"`, except that project entry: stop
+  and ask.
 - Otherwise check the upload date on PyPI of each changed release
   (`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`),
   and that the lock's hashes are among the `urls[].digests.sha256` PyPI lists for it.
