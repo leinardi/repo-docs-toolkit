@@ -5786,6 +5786,10 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
         if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
+            # the same commit with full and with shallow history builds differently: a stamp from
+            # one is stale for the other
+            shallow_state = git(repo.root, "rev-parse", "--is-shallow-repository") if repo.is_git else None
+            inputs["git:shallow"] = (shallow_state or "unknown").strip()
             enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
             if canonical == "git-authors" and enabled:
                 # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
@@ -5793,7 +5797,8 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                 def staged(rel: str | None, label: str, required: bool, plugin: str = name) -> None:
                     real = repo.realpath(rel) if rel is not None else None
                     if real is not None and real in repo.file_set:
-                        take(real)
+                        if not take(real) and real not in inputs:
+                            partial.append(f"plugin {plugin}: {label} could not be read")
                     elif rel is None or real is None or required or (repo.root / rel).exists():
                         partial.append(f"plugin {plugin}: {label} is not a file of the repository the build sees")
 

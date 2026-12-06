@@ -372,6 +372,30 @@ def test_a_shallow_checkout_stays_shallow_for_the_generator(tmp_path: Path) -> N
     result = run_script(DOCSTOOL, "site-build", "--root", str(clone), "--out", str(out), "--generator-cmd", gen)
     assert result.returncode == 0, result.stderr
     assert (out / "index.html").read_text(encoding="utf-8").strip() == "true"
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["inputs"]["git:shallow"] == "true"
+    # the same commit with its full history is another build: the shallow one is stale
+    assert docstool_code(clone, "check", "--built", str(out)) in (0, 1)
+    subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--unshallow"], check=True, capture_output=True)
+    assert docstool_code(clone, "check", "--built", str(out)) not in (0, 1)
+
+
+def test_an_unreadable_mailmap_is_incomplete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    (repo / ".mailmap").write_text("Jane Doe <jane@example.org> <old@example.org>\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    module = load_module("docstool_mailmap", DOCSTOOL)
+    real_sha256 = module.file_sha256
+    monkeypatch.setattr(module, "file_sha256", lambda path: None if Path(path).name == ".mailmap" else real_sha256(path))
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    module.main(["site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen])
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert ".mailmap" not in stamp["inputs"]
+    assert stamp["dependencies"] != "complete"
 
 
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
