@@ -3702,6 +3702,7 @@ ZENSICAL_PLUGINS = frozenset(
         "callouts",
         "exclude",
         "gh-admonitions",
+        "git-authors",
         "git-revision-date-localized",
         "glightbox",
         "include-markdown",
@@ -5785,6 +5786,17 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
         if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
+            if canonical == "git-authors":
+                # Zensical 0.1.5 blames each page through git, which reads .mailmap, and passes
+                # ignore_commits (relative to the config file) as --ignore-revs-file
+                take(".mailmap")
+                ignore = options_value.get("ignore_commits") if isinstance(options_value, dict) else None
+                if isinstance(ignore, str) and ignore:
+                    candidate = normalize_path(str(PurePosixPath(site.config or "").parent), ignore)
+                    if candidate is None:
+                        partial.append(f"plugin {name}: ignore_commits {ignore} is outside the repository")
+                    elif not take(candidate) and candidate not in inputs:
+                        partial.append(f"plugin {name}: ignore_commits {ignore} is not a readable file")
         elif canonical == "macros":
             module = options_value.get("module_name", "main") if isinstance(options_value, dict) else "main"
             if f"{module}.py" in repo.file_set or any(f.startswith(f"{module}/") for f in repo.files):

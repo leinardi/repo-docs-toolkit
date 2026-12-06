@@ -59,6 +59,14 @@ def test_the_clean_site_only_lacks_a_lock_and_ci(tmp_path: Path) -> None:
     assert code == 0, report["findings"]
 
 
+def test_git_authors_is_a_supported_plugin(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.git-authors]\n", encoding="utf-8")
+    _, report = docstool_json(repo, "site-audit")
+    assert not [f for f in report["findings"] if f["check"] == "plugin-unsupported"], report["findings"]
+
+
 def test_a_uv_project_lock_pins_zensical(tmp_path: Path) -> None:
     repo = make_repo("clean", tmp_path)
     docs = repo / "tools" / "docs"

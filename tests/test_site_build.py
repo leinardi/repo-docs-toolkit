@@ -272,6 +272,38 @@ def test_git_plugins_get_the_history_without_touching_the_repository(tmp_path: P
     assert git(repo, "status", "--porcelain") == ""
 
 
+def test_git_authors_records_the_mailmap_and_the_ignore_commits_file(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[project.plugins.git-authors]\nignore_commits = ".git-blame-ignore-revs"\n', encoding="utf-8"
+    )
+    (repo / ".mailmap").write_text("Jane Doe <jane@example.org> <old@example.org>\n", encoding="utf-8")
+    (repo / ".git-blame-ignore-revs").write_text("# formatting\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert {".mailmap", ".git-blame-ignore-revs", "git:HEAD"} <= set(stamp["inputs"])
+    assert stamp["dependencies"] == "complete"
+
+
+def test_git_authors_with_a_missing_ignore_commits_file_is_incomplete(tmp_path: Path) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + '\n[project.plugins.git-authors]\nignore_commits = "missing-revs"\n', encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "authors")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text('x')\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert stamp["dependencies"] != "complete", result.stdout
+
+
 def test_lent_history_ignores_an_inherited_git_dir_and_keeps_ignored_committed_inputs(tmp_path: Path) -> None:
     repo = site_repo(tmp_path)
     config = repo / "zensical.toml"
