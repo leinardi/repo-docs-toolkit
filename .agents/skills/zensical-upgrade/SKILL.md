@@ -50,12 +50,15 @@ working tree would give the wrong old version.
 - **A pull request that bumps the lock** (Dependabot's or anyone's): the base is its
   `baseRefOid` (`gh pr view <n> --json baseRefOid`).
 - **An upgrade resumed**: a branch that already carries bump commits from an earlier,
-  interrupted run (its `KNOWN_ZENSICAL`, pin or lock differs from local `main`'s). The base is
-  the commit the branch started from, `git merge-base HEAD main` with the local `main`, never
-  `HEAD`: otherwise the bumped lock becomes the baseline and the comparison of step 7 passes
-  without having looked. Start again from step 3 with that base.
+  interrupted run (its `KNOWN_ZENSICAL`, pin or lock differs from `main`'s). Reuse the base
+  recorded when that upgrade began (`<scratch>/upgrade.md`, or the pull request description).
+  If no record survives, show the owner the branch's history (`git log --oneline main~10..HEAD`)
+  and have them confirm the commit the branch started from before building any baseline.
+  Never infer the base alone, and never take `HEAD`: the bumped lock would become the baseline
+  and step 7 would pass without having compared anything. Then start again from step 3.
 - **An upgrade you start**: the base is `HEAD` when you start (`git rev-parse HEAD`), recorded
-  before anything changes, on `main` or any other branch. Never use a merge base with
+  before anything changes in `<scratch>/upgrade.md` (and in the pull request description once
+  there is one), on `main` or any other branch. Never use a merge base with
   `origin/main` for this: commits not pushed yet would be missing from the baseline. The
   baseline is built from a commit, so the working tree must be clean (`git status --short`
   empty). If it is not, stop and ask the user to commit or stash.
@@ -150,11 +153,17 @@ pins an older release than the target needs this too. Resolve without writing fi
 uv lock --project tools/docs --upgrade-package zensical --dry-run
 ```
 
-The owner's answer in step 1 covers the Zensical target only. For every other package the dry
-run would add or move, check its upload date on PyPI
-(`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`). A
-release less than 7 days old needs the owner's agreement too; without it, keep that package's
-older version with a constraint, or stop. Only then write and install the lock:
+**Age check, before anything installs or builds with the new lock.** List every package whose
+version would differ from the base's lock: the ones the dry run would add or move, and the ones
+the branch already brought (`git diff <base> -- tools/docs/uv.lock`). A lock that arrived with a
+pull request is not vetted by that: Dependabot's cooldown applies only to its own updates, and a
+lock from anyone else has none. Check each release's upload date on PyPI
+(`curl -s https://pypi.org/pypi/<package>/<version>/json`, `urls[].upload_time_iso_8601`). The
+owner's answer in step 1 covers the Zensical target only; every other release less than 7 days
+old needs the owner's agreement too. Without it, keep that package's older version with a
+constraint, or stop. To stop, put back the pin and lock the run started with:
+`git restore tools/docs/pyproject.toml tools/docs/uv.lock` (the dry run wrote no lock, so this
+undoes only this run's edit). Only then write and install the lock:
 
 ```sh
 uv lock --project tools/docs --upgrade-package zensical
