@@ -64,7 +64,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlsplit
 
 if sys.version_info < (3, 11):  # noqa: UP036 - the check is for users running an older python3
     sys.exit("docstool needs Python 3.11 or newer")
@@ -6030,6 +6030,20 @@ def source_url_baseline(corpus: Corpus) -> dict[str, Any]:
     return {"routes": routes, "anchor_redirects": {}, "sitemap": [], "github": github}
 
 
+def _anchor_reached(mapped: str, routes: dict[str, Any]) -> bool:
+    """Whether an anchor redirect target is an id of a page of the site. A query string is not part
+    of the route; the fragment counts as written or percent-decoded. A target that does not parse as
+    a URL, or names a scheme or host, reaches nothing here, so the anchor is reported, never passed."""
+    try:
+        parts = urlsplit(mapped)
+    except ValueError:
+        return False
+    if parts.scheme or parts.netloc:
+        return False  # another site, or this one by absolute URL: not a route of the build
+    ids = set(routes.get(parts.path, {}).get("ids", []))
+    return parts.fragment in ids or unquote(parts.fragment) in ids
+
+
 def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: Report, where: str) -> None:
     routes, anchors = new["routes"], new.get("anchor_redirects", {})
 
@@ -6095,10 +6109,8 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
             if fragment in have:
                 continue
             mapped = anchors.get(f"{url}#{fragment}") or anchors.get(f"{final}#{fragment}")
-            if mapped:
-                target_page, _, target_id = mapped.partition("#")
-                if target_id in set(routes.get(target_page, {}).get("ids", [])):
-                    continue
+            if mapped and _anchor_reached(mapped, routes):
+                continue
             lost.append(fragment)
         if lost:
             report.add(
@@ -6112,6 +6124,31 @@ def compare_url_baseline(baseline: dict[str, Any], new: dict[str, Any], report: 
                     suggestion="keep the heading text, add an explicit {#id}, or add an anchor redirect",
                 )
             )
+
+    # The anchors the old site redirected: each must still reach an id, natively on the page its URL
+    # leads to now or through an anchor redirect. Ids the old page had are checked above.
+    for source, old_target in sorted(baseline.get("anchor_redirects", {}).items()):
+        url, _, fragment = source.partition("#")
+        old_page = baseline["routes"].get(url)
+        if old_page is not None and old_page["type"] == "page" and fragment in old_page.get("ids", []):
+            continue
+        final, _, _ = follow(url)
+        if final is not None and fragment in routes[final].get("ids", []):
+            continue
+        mapped = anchors.get(source) or (anchors.get(f"{final}#{fragment}") if final is not None else None)
+        if mapped and _anchor_reached(mapped, routes):
+            continue
+        report.add(
+            Finding(
+                "anchor-redirect-lost",
+                "P1",
+                "verified",
+                where,
+                0,
+                f"/{source} redirected to /{old_target} before and reaches no anchor now",
+                suggestion="add the anchor redirect again, or an explicit {#id} on the heading that has the content",
+            )
+        )
 
 
 # ---------------------------------------------------------------------------------------------

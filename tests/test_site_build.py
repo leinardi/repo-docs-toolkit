@@ -138,7 +138,7 @@ def test_missing_generator_gives_the_install_hint(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(module.shutil, "which", lambda name: None)
     code = module.main(["site-build", "--root", str(repo), "--out", str(tmp_path / "out")])
     assert code == 2
-    assert "pip install zensical==0.1.3" in capsys.readouterr().err
+    assert f"pip install zensical=={module.KNOWN_ZENSICAL}" in capsys.readouterr().err
 
 
 def test_check_refuses_unstamped_or_edited_output(tmp_path: Path) -> None:

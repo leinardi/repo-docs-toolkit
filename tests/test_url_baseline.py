@@ -30,7 +30,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from conftest import docstool_code, docstool_json, git, make_repo
+from conftest import DOCSTOOL, docstool_code, docstool_json, git, load_module, make_repo
 from test_site_build import build, prebuilt
 
 OLD = {
@@ -122,3 +122,37 @@ def test_unknown_build_dependencies_make_preservation_partial(tmp_path: Path) ->
     code, report = docstool_json(new_repo, "check", "--built", str(tmp_path / "new-site"), "--save-baseline", str(tmp_path / "partial.json"))
     assert {r["input"]: r["state"] for r in report["coverage"]}["url_baseline"] == "partial"
     assert json.loads((tmp_path / "partial.json").read_text(encoding="utf-8"))["dependencies"] == "partial"
+
+
+def _route(*ids: str) -> dict[str, Any]:
+    return {"type": "page", "ids": list(ids)}
+
+
+def _anchor_redirect_findings(new_anchors: dict[str, str], new_ids: tuple[str, ...] = ("new",), extra: dict[str, Any] | None = None) -> list[str]:
+    module = load_module("docstool_anchor_redirects", DOCSTOOL)
+    old = {"routes": {"guide/": _route("new")}, "anchor_redirects": {"guide/#old": "guide/#new"}}
+    new = {"routes": {"guide/": _route(*new_ids), **(extra or {})}, "anchor_redirects": new_anchors}
+    report = module.Report("check", ".")
+    module.compare_url_baseline(old, new, report, "baseline.json")
+    return [f"{f.check}: {f.message}" for f in report.findings]
+
+
+def test_a_lost_anchor_redirect_is_reported() -> None:
+    assert _anchor_redirect_findings({}) == ["anchor-redirect-lost: /guide/#old redirected to /guide/#new before and reaches no anchor now"]
+
+
+def test_a_kept_or_native_anchor_redirect_passes() -> None:
+    assert _anchor_redirect_findings({"guide/#old": "guide/#new"}) == []
+    assert _anchor_redirect_findings({"guide/#old": "guide/?lang=en#new"}) == []
+    # an id with a literal percent sign, and one written percent-encoded in the target
+    assert _anchor_redirect_findings({"guide/#old": "guide/#100%25"}, new_ids=("new", "100%25")) == []
+    assert _anchor_redirect_findings({"guide/#old": "guide/#caf%C3%A9"}, new_ids=("new", "café")) == []
+    # a target that is not a URL reaches nothing: reported, not passed and not a crash
+    assert [f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "http://[bad/#new"})] == ["anchor-redirect-lost"]
+    # an off-site target never matches a local id, not even the home page's (route "")
+    offsite = _anchor_redirect_findings({"guide/#old": "https://example.org#new"}, extra={"": _route("new")})
+    assert [f.split(":")[0] for f in offsite] == ["anchor-redirect-lost"]
+    assert _anchor_redirect_findings({}, new_ids=("new", "old")) == []
+    # a redirect to an id that no longer exists does not count
+    checks = {f.split(":")[0] for f in _anchor_redirect_findings({"guide/#old": "guide/#gone"}, new_ids=("other",))}
+    assert checks == {"fragment-lost", "anchor-redirect-lost"}
