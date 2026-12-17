@@ -9,7 +9,6 @@
       "Bash(make check-vendored)",
       "Bash(make validate-plugin)",
       "Bash(pre-commit run *)",
-      "Bash(scripts/check-license-headers.sh)",
       "Bash(python3 -I skills/repo-docs/scripts/docstool.py *)",
       "mcp__serena__initial_instructions",
       "mcp__serena__find_symbol",
