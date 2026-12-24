@@ -99,7 +99,8 @@ route must still be a page, or a redirect whose chain ends at one, and every old
 exist on its destination.
 
 When the site publishes Jupyter notebooks (the `mkdocs-jupyter` plugin), a `notebooks` coverage row
-lists the pages docstool cannot read, and the command exits 3.
+names pages docstool cannot fully check, and the command exits 3, or 0 or 1 with
+`--allow-partial`. `--scope repo` leaves the row out, since it does not check the site's pages.
 
 `--site-planned` is for a repository with no site yet. It reports links from pages that would be
 published to files outside `docs/` or under `docs/internal/`, and it never changes a saved baseline.

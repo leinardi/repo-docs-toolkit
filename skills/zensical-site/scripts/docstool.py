@@ -2909,22 +2909,43 @@ def check_site(corpus: Corpus, report: Report) -> None:
             report.add(Finding("front-matter", "P1", "unverified", rel, 1, f"front matter could not be read: {doc.front_matter_error}"))
 
 
+JUPYTEXT_HEADER_RE = re.compile(r"\s*(?:<!--\s*)?---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+
+
+def _is_python_notebook(text: str) -> bool:
+    """Whether Jupytext reads this Markdown as a Python notebook: its header names a Python kernel."""
+    header = JUPYTEXT_HEADER_RE.match(text.removeprefix(chr(0xFEFF)))  # a byte order mark
+    if header is None or "kernelspec" not in header.group(1):
+        return False
+    try:
+        data = yaml_load(header.group(1))
+    except YamlError:
+        return True  # a kernel docstool cannot read: never call the page covered
+    if not isinstance(data, dict):
+        return False
+    # Jupytext Markdown nests the kernel under jupyter:, MyST Markdown has it at the top level
+    kernels = [holder.get("kernelspec") for holder in (data.get("jupyter"), data) if isinstance(holder, dict)]
+    return any(isinstance(kernel, dict) and kernel.get("language") == "python" for kernel in kernels)
+
+
 def notebook_pages(repo: Repo, site: Site) -> list[str]:
-    """The .ipynb and .py files the mkdocs-jupyter plugin publishes as pages, which docstool cannot read."""
+    """The files the mkdocs-jupyter plugin publishes as notebook pages, which docstool cannot check."""
     pages: set[str] = set()
     for name, value in site.plugins.items():
         options = value if isinstance(value, dict) else {}
-        if name.split("/", 1)[0] != "mkdocs-jupyter" or options.get("enabled") is False:
+        if name.removeprefix("material/") != "mkdocs-jupyter" or options.get("enabled") is False:
             continue
         include, ignore = options.get("include", ["*.py", "*.ipynb", "*.md"]), options.get("ignore", [])
         for rel in repo.files:
             path = PurePosixPath("/" + rel)
-            if path.suffix not in (".ipynb", ".py") or not site.published(rel):
+            if path.suffix not in (".ipynb", ".py", ".md") or not site.published(rel):
                 continue
             # a value that is not a list fails the build; count the file rather than call it covered
             if isinstance(ignore, list) and any(path.match(str(pattern)) for pattern in ignore if pattern):
                 continue
-            if not isinstance(include, list) or any(path.match(str(pattern)) for pattern in include if pattern):
+            if isinstance(include, list) and not any(path.match(str(pattern)) for pattern in include if pattern):
+                continue
+            if path.suffix != ".md" or _is_python_notebook(repo.text(rel)[0] or ""):
                 pages.add(rel)
     return sorted(pages)
 
@@ -2967,7 +2988,9 @@ def cmd_check(args: argparse.Namespace, report: Report) -> list[str]:
     notebooks = notebook_pages(repo, site) if args.scope != "repo" else []
     if notebooks:
         shown = ", ".join(notebooks[:5]) + (", ..." if len(notebooks) > 5 else "")
-        report.coverage.append(CoverageRow("notebooks", "partial", f"{len(notebooks)} notebook pages not read (links, anchors, images): {shown}"))
+        report.coverage.append(
+            CoverageRow("notebooks", "partial", f"{len(notebooks)} notebook pages not fully checked (links, anchors, images): {shown}")
+        )
         required.append("notebooks")
     if args.baseline and not args.built:
         raise UsageError("--baseline needs --built NEW_SITE (a docstool site-build output)")

@@ -29,6 +29,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from conftest import DOCSTOOL, docstool_json, git, make_repo, run_script
 from test_plan import ART, conserve_repo, write_plan
 from test_site_build import build, prebuilt
@@ -108,6 +109,43 @@ def test_notebook_pages_are_partial_coverage(tmp_path: Path) -> None:
     # controls: without the plugin, disabled, or with nothing it claims, the files are plain assets
     for options in (None, "enabled = false", 'include = ["*.md"]'):
         assert row(options) == (0, ""), options
+
+
+def test_a_material_prefixed_jupyter_plugin_is_the_same_plugin(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    (repo / "docs" / "demo.ipynb").write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n', encoding="utf-8")
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + '\n[project.plugins."material/mkdocs-jupyter"]\n', encoding="utf-8")
+    code, report = docstool_json(repo, "check")
+    assert code == 3
+    assert states(report)["notebooks"] == "partial"
+
+
+KERNEL = "kernelspec:\n  display_name: Python 3\n  language: python\n  name: python3\n"
+NESTED = "jupyter:\n" + "".join(f"  {line}\n" for line in KERNEL.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("header", "notebook"),
+    [
+        (f"---\n{NESTED}---\n", True),
+        (f"---\n{KERNEL}---\n", True),
+        (f"<!--\n\n---\n{NESTED}---\n\n-->\n", True),
+        ("---\njupyter: &a\n  kernelspec: *a\n---\n", True),
+        (f"---\n{NESTED.replace('language: python', 'language: R')}---\n", False),
+        ("---\ntitle: Guide\n---\n", False),
+        ("", False),
+    ],
+    ids=["jupytext", "myst", "html-comment", "unreadable", "other-language", "plain", "no-header"],
+)
+def test_jupytext_markdown_is_a_notebook_page(tmp_path: Path, header: str, notebook: bool) -> None:
+    repo = make_repo("clean", tmp_path)
+    (repo / "docs" / "demo.md").write_text(f"{header}\n# Demo\n", encoding="utf-8")
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[project.plugins.mkdocs-jupyter]\n", encoding="utf-8")
+    code, report = docstool_json(repo, "check")
+    assert ("notebooks" in states(report)) is notebook
+    assert (code == 3) is notebook, report
 
 
 def test_undecodable_text_blocks_plan_apply(tmp_path: Path) -> None:
