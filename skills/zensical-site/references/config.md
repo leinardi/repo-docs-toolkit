@@ -104,6 +104,13 @@ Zensical also skips dotfiles, dot-directories and a top-level `templates/` direc
   options are ignored.
 - `[project.plugins.gh-admonitions]` renders GitHub alerts (`> [!NOTE]`) as admonitions, so a page
   reads the same on GitHub and on the site. Its only option is `enabled`.
+- `[project.plugins.glightbox]` makes every image in a page's Markdown open full size on a click,
+  the landing page's screenshots included. Icons and images that are already links are left alone;
+  `{ .off-glb }` after an image opts it out. The reader's browser loads the lightbox from
+  `unpkg.com` on pages with images; without it, the click opens the image file. Leave the plugin
+  out when the project avoids third-party requests, and make each screenshot a Markdown link to its
+  own file instead. A landing page made before the template had this plugin needs the table and
+  the current `home.css`.
 - Redirects need no install. `[project.plugins.redirects.redirect_maps]` maps an old page to its
   new one, relative to `docs_dir`; a key or value may carry an anchor (`"old.md#a" =
   "new.md#b"`). A redirected source must no longer exist as a page. Page redirects become

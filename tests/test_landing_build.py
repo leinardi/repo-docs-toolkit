@@ -111,6 +111,15 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
 
 
 @pytest.mark.zensical
+def test_screenshots_open_full_size_and_the_logo_does_not(landing_sites: dict[str, Path]) -> None:
+    page = Page(landing_sites["gtk-app"] / "index.html")
+    assert [attrs["href"] for attrs in page.with_class("glightbox", "a")] == [
+        "assets/screenshot-light.svg#only-light",
+        "assets/screenshot-dark.svg#only-dark",
+    ]
+
+
+@pytest.mark.zensical
 @pytest.mark.parametrize("name", LANDING_EXAMPLES)
 def test_other_pages_have_no_hero(landing_sites: dict[str, Path], name: str) -> None:
     pages = [path for path in landing_sites[name].rglob("index.html") if path.parent != landing_sites[name]]

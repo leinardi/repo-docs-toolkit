@@ -187,14 +187,17 @@ Screenshots for both schemes use the theme's fragments, one image each:
 ![Main window, dark style](assets/shot-dark.png#only-dark)
 ```
 
-Every image needs alt text; the logo's is empty because the name follows it.
+Every image needs alt text; the logo's is empty because the name follows it. The template's
+`glightbox` plugin opens a screenshot full size on a click ([config.md](config.md)), so use the
+original resolution, not a thumbnail.
 
 ## Rules
 
 - Never edit `home.html` or `home.css` for one project, and never add `<style>` to the page.
   A layout need they do not meet is a change to the toolkit.
 - One accent colour, from `brand.css` or the palette. No gradients, no second accent.
-- No JavaScript on the page. Install tabs are the theme's content tabs and work without it.
+- No JavaScript of the project's own on the page. Install tabs are the theme's content tabs and
+  screenshots are links the theme's lightbox enhances: both work without it.
 - Keep the sections in order: hero, showcase, install, features, then anything else.
 - The tagline and feature titles stay in step with the README (`docstool readme --home
   docs/index.md`, repo-readme skill).
