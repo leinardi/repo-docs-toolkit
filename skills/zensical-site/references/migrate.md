@@ -89,7 +89,8 @@ Fix what the strict build reports in the docs or the config, never by turning `-
 - **A missing image.** Since Zensical 0.1.6 a Markdown image whose file does not exist fails the
   strict build. Restore the file or remove the image, and list it in the report.
 - **Notebooks.** A `mkdocs-jupyter` entry keeps its options, but the Zensical environment needs
-  `nbconvert` and `jupytext` ([config.md](config.md)); without them the build stops with an error.
+  `nbconvert` and `jupytext` ([config.md](config.md)); without them the build stops with an error. With `execute: true` every
+  build runs the notebooks' code: ask before the first one.
 - **A new slug style changes anchors.** Adopting GitHub-compatible `toc.slugify` renames every
   anchor with punctuation, on the live site too. It is gate Z5. After the user agrees, every old
   anchor that changed needs an anchor redirect (`"page.md#old-id" = "page.md#new-id"`);

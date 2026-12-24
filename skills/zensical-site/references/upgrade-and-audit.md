@@ -123,14 +123,20 @@ the finding.
    plugins, templates, the theme's HTML.
 2. Baseline the current site, as in [migrate.md](migrate.md) Step 1, with the current lock
    installed: `site-build --ref HEAD`, then `check --save-baseline`.
-3. Change the pin in `tools/docs/pyproject.toml` (or take the Dependabot pull request that did),
+3. Before building with the new version, look for a plugin entry the old version ignored and the
+   new one runs. Since Zensical 0.1.7, `mkdocs-jupyter` with `execute = true` runs the code of the
+   notebooks it includes, with the rights of whoever builds: you, or the CI runner. If the config
+   has it, ask the user before the first build and before pushing the new pin, even when earlier
+   builds were approved; set `execute = false` if they decline. A Dependabot pull request that
+   moves the pin starts such a build in CI by itself.
+4. Change the pin in `tools/docs/pyproject.toml` (or take the Dependabot pull request that did),
    run `uv lock --project tools/docs`, and build again into a new directory.
-4. `check --baseline` the new build, `site-audit` the config, and compare both sites in a
+5. `check --baseline` the new build, `site-audit` the config, and compare both sites in a
    browser, landing page included, in both schemes.
-5. If the theme's HTML changed under `home.html` or `home.css` (a broken layout, a missing hero),
+6. If the theme's HTML changed under `home.html` or `home.css` (a broken layout, a missing hero),
    stop: the landing page assets need a toolkit release first. Report it rather than patching
    them in the project.
-6. Check the changes below that landed after the version the site was pinned to:
+7. Check the changes below that landed after the version the site was pinned to:
    - **Missing images fail the build** (since Zensical 0.1.6). A Markdown image whose file does not
      exist is now a warning, so `--strict` exits 1. Run `docstool check` before the bump and fix
      every `broken-image` and `leaves-docs-dir` finding on an image.
