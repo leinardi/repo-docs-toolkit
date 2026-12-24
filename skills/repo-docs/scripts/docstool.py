@@ -2801,7 +2801,8 @@ def check_site(corpus: Corpus, report: Report) -> None:
         for entry in site.nav:
             if SCHEME_RE.match(entry.target):
                 continue
-            target = docs_prefix + entry.target.split("#", 1)[0].lstrip("/")
+            # MkDocs, and Zensical since 0.1.6, ignore "./" segments and repeated slashes in a nav path
+            target = docs_prefix + re.sub(r"(?<![^/])(?:\./|/)+", "", entry.target.split("#", 1)[0])
             listed.add(target)
             if not repo.exists(target):
                 report.add(
@@ -5725,6 +5726,13 @@ def _snippet_paths(text: str) -> list[str]:
     return paths
 
 
+def _rss_reads_git(name: str, options: Any) -> bool:
+    """Whether a plugin entry is an RSS feed dated from the git history (use_git, on by default)."""
+    if name.removeprefix("material/").split("/", 1)[0] != "rss":
+        return False
+    return not (isinstance(options, dict) and (options.get("enabled") is False or options.get("use_git") is False))
+
+
 def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
     """Every file the build reads, with its SHA-256, and what makes that list incomplete."""
     inputs: dict[str, str] = {}
@@ -5783,7 +5791,7 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                     queue.append(candidate)
     for name, options_value in site.plugins.items():
         canonical = name.removeprefix("material/").split("/", 1)[0]
-        if canonical == "git-revision-date-localized" or canonical.startswith("git-"):
+        if canonical == "git-revision-date-localized" or canonical.startswith("git-") or _rss_reads_git(name, options_value):
             head = git(repo.root, "rev-parse", "HEAD") if repo.is_git else None
             inputs["git:HEAD"] = (head or "unknown").strip()
             enabled = not (isinstance(options_value, dict) and options_value.get("enabled") is False)
@@ -5906,8 +5914,8 @@ def cmd_site_build(args: argparse.Namespace, report: Report) -> list[str]:
         generator = args.generator or ("zensical" if site.kind == "zensical" else "mkdocs")
         lent_state = None
         lent_commit = ""
-        if repo.is_git and any("git-" in name for name in site.plugins):
-            # git-revision-date-localized and similar plugins read the history: lend it to the staged
+        if repo.is_git and any("git-" in name or _rss_reads_git(name, value) for name, value in site.plugins.items()):
+            # git-revision-date-localized, rss and similar plugins read the history: lend it to the staged
             # tree (read-only; the clone's own .git lives in the staging directory)
             lent_commit = commit or (git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD") or "").strip()
             _lend_history(repo, source, lent_commit)
