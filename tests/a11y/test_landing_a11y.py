@@ -325,6 +325,25 @@ def test_keyboard_reaches_everything_in_order_with_a_visible_focus(browser: Brow
     assert not missing, missing
 
 
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_only_the_shown_screenshot_is_a_link(browser: Browser, served: dict[str, str], scheme: str) -> None:
+    page = open_page(browser, served["gtk-app"], color_scheme=scheme)
+    links = page.locator(".rdt-showcase .glightbox")
+    assert links.count() == 2
+    # the hidden variant's link is no tab stop: it would have no name and nothing to see
+    focusable = links.evaluate_all("(els) => els.filter((el) => { el.focus(); return document.activeElement === el; }).map((el) => el.href)")
+    assert len(focusable) == 1
+    assert focusable[0].endswith(f"#only-{scheme}")
+    # the theme still hides the image itself: that is how the lightbox leaves it out of the gallery
+    shown = links.evaluate_all("(els) => els.map((el) => getComputedStyle(el.querySelector('img')).display !== 'none')")
+    assert shown == [scheme == "light", scheme == "dark"]
+    # the wrapped image keeps the window card
+    assert page.locator(".rdt-showcase .glightbox > img:visible").evaluate("(el) => getComputedStyle(el).boxShadow") != "none"
+    # the lightbox script is blocked here, so the click falls back to the image itself
+    page.locator(".rdt-showcase .glightbox:visible").click()
+    page.wait_for_url(f"**/assets/screenshot-{scheme}.svg*")
+
+
 def test_arrow_keys_switch_install_tabs(browser: Browser, served: dict[str, str]) -> None:
     page = open_page(browser, served["cli"])
     page.locator(".rdt-install .tabbed-set > input").first.focus()
