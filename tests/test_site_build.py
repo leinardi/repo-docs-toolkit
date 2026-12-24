@@ -214,7 +214,7 @@ def _real_build(repo: Path, out: Path) -> None:
 
 @pytest.mark.zensical
 def test_real_zensical_anchor_redirects_preserve_fragments(tmp_path: Path) -> None:
-    # Zensical 0.1.5 writes anchor redirects only to redirect.json, keyed "page/#anchor"; check follows them
+    # Zensical 0.1.7 writes anchor redirects only to redirect.json, keyed "page/#anchor"; check follows them
     if shutil.which("zensical") is None:
         if os.environ.get("DOCSTOOL_REQUIRE_ZENSICAL"):
             pytest.fail("zensical is not installed but DOCSTOOL_REQUIRE_ZENSICAL is set")
@@ -473,6 +473,25 @@ def test_deepening_a_shallow_checkout_makes_its_build_stale(tmp_path: Path) -> N
     subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--deepen", "1"], check=True, capture_output=True)
     assert git(clone, "rev-parse", "--is-shallow-repository").strip() == "true"
     assert docstool_code(clone, "check", "--built", str(out)) not in (0, 1)
+
+
+@pytest.mark.parametrize(("options", "reads"), [("", True), ("use_git = false", False), ("enabled = false", False)])
+def test_an_rss_feed_dated_from_git_gets_and_records_the_history(tmp_path: Path, options: str, reads: bool) -> None:
+    repo = site_repo(tmp_path)
+    config = repo / "zensical.toml"
+    config.write_text(config.read_text(encoding="utf-8") + f"\n[project.plugins.rss]\n{options}\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feed")
+    gen = script_generator(tmp_path, "pathlib.Path('site').mkdir()\npathlib.Path('site/index.html').write_text(str(pathlib.Path('.git').is_dir()))\n")
+    out = tmp_path / "out"
+    result = run_script(DOCSTOOL, "site-build", "--root", str(repo), "--out", str(out), "--generator-cmd", gen)
+    assert result.returncode == 0, result.stderr
+    assert (out / "index.html").read_text(encoding="utf-8") == str(reads)
+    stamp = json.loads((out / ".docstool-build.json").read_text(encoding="utf-8"))
+    assert ({"git:HEAD", "git:shallow"} <= set(stamp["inputs"])) is reads
+    # a new commit changes the feed's dates, so the build is stale
+    git(repo, "commit", "-q", "--allow-empty", "-m", "later")
+    assert (docstool_code(repo, "check", "--built", str(out)) == 2) is reads
 
 
 def test_a_disabled_git_plugin_does_not_record_the_shallow_state(tmp_path: Path) -> None:

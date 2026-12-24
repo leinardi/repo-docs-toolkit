@@ -3,7 +3,7 @@
 Read this when a project moves to Zensical from MkDocs or Material for MkDocs, or when a plain
 `docs/` folder that GitHub renders becomes a site. The goal is the same site at the same URLs:
 every old page and anchor still resolves, and the old deployment stays until the new one is
-proven. Facts are for Zensical 0.1.5.
+proven. Facts are for Zensical 0.1.7.
 
 ## Contents
 
@@ -86,6 +86,11 @@ Fix what the strict build reports in the docs or the config, never by turning `-
 - **A link that was already broken.** MkDocs does not fail on a missing anchor, so an old site
   can carry broken links that Zensical's strict build stops on. Point the link at the anchor the
   new site produces and list it in the report.
+- **A missing image.** Since Zensical 0.1.6 a Markdown image whose file does not exist fails the
+  strict build. Restore the file or remove the image, and list it in the report.
+- **Notebooks.** A `mkdocs-jupyter` entry keeps its options, but the Zensical environment needs
+  `nbconvert` and `jupytext` ([config.md](config.md)); without them the build stops with an error. With `execute: true` every
+  build runs the notebooks' code: ask before the first one.
 - **A new slug style changes anchors.** Adopting GitHub-compatible `toc.slugify` renames every
   anchor with punctuation, on the live site too. It is gate Z5. After the user agrees, every old
   anchor that changed needs an anchor redirect (`"page.md#old-id" = "page.md#new-id"`);

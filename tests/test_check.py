@@ -47,6 +47,23 @@ def test_clean_repo_has_no_findings(tmp_path: Path, command: str) -> None:
     assert all(row["state"] in ("complete", "not_applicable") for row in report["coverage"])
 
 
+@pytest.mark.parametrize("target", ["./guide.md", ".//guide.md", "././guide.md"])
+def test_a_nav_path_with_dot_segments_is_the_page_it_names(tmp_path: Path, target: str) -> None:
+    repo = tmp_path / "site"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "index.md").write_text("# Home\n", encoding="utf-8")
+    (repo / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+    config = repo / "zensical.toml"
+    config.write_text(f'[project]\nsite_name = "x"\nnav = [{{ "Home" = "./index.md" }}, {{ "Guide" = "{target}" }}]\n', encoding="utf-8")
+    _, report = docstool_json(repo, "check")
+    assert not {f["check"] for f in report["findings"]} & {"nav-missing", "orphan-page"}, report["findings"]
+    # control: a missing page, and a parent segment that leaves docs/, are still reported
+    for missing in ("./nope.md", "../guide.md"):
+        config.write_text(f'[project]\nsite_name = "x"\nnav = [{{ "Home" = "index.md" }}, {{ "Guide" = "{missing}" }}]\n', encoding="utf-8")
+        _, report = docstool_json(repo, "check")
+        assert "nav-missing" in {f["check"] for f in report["findings"]}, missing
+
+
 def test_rust_cli_planted_link_problems(tmp_path: Path) -> None:
     repo = make_repo("rust-cli", tmp_path)
     code, report = docstool_json(repo, "check")

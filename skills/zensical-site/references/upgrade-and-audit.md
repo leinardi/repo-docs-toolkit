@@ -2,7 +2,7 @@
 
 Read this when a project's Zensical version is bumped, when Dependabot or Renovate proposes a
 new one, or when the user asks whether an existing site is set up well. Facts are for Zensical
-0.1.5; `site-audit` reports a lock that pins another version (`zensical-version`).
+0.1.7; `site-audit` reports a lock that pins another version (`zensical-version`).
 
 ## Contents
 
@@ -114,7 +114,7 @@ the finding.
 | `validation-deprecated` | P3 | One of the six deprecated validation checks is on |
 | `exclude-internal` | P3 | No `docs/internal/` yet, but `exclude_docs` would publish one |
 | `search-option`, `yaml-python-name`, `codehilite` | P3 | Ignored options, legacy tags, a redundant extension |
-| `zensical-version` | P3 | The lock pins a version other than 0.1.5: this skill's facts may not hold for it; say so in the report |
+| `zensical-version` | P3 | The lock pins a version other than 0.1.7: this skill's facts may not hold for it; say so in the report |
 
 ## Upgrading Zensical
 
@@ -123,20 +123,39 @@ the finding.
    plugins, templates, the theme's HTML.
 2. Baseline the current site, as in [migrate.md](migrate.md) Step 1, with the current lock
    installed: `site-build --ref HEAD`, then `check --save-baseline`.
-3. Change the pin in `tools/docs/pyproject.toml` (or take the Dependabot pull request that did),
+3. Before building with the new version, look for a plugin entry the old version ignored and the
+   new one runs. Since Zensical 0.1.7, `mkdocs-jupyter` with `execute = true` runs the code of the
+   notebooks it includes, with the rights of whoever builds: you, or the CI runner. If the config
+   has it, ask the user before the first build and before pushing the new pin, even when earlier
+   builds were approved; set `execute = false` if they decline. A Dependabot pull request that
+   moves the pin starts such a build in CI by itself.
+4. Change the pin in `tools/docs/pyproject.toml` (or take the Dependabot pull request that did),
    run `uv lock --project tools/docs`, and build again into a new directory.
-4. `check --baseline` the new build, `site-audit` the config, and compare both sites in a
+5. `check --baseline` the new build, `site-audit` the config, and compare both sites in a
    browser, landing page included, in both schemes.
-5. If the theme's HTML changed under `home.html` or `home.css` (a broken layout, a missing hero),
+6. If the theme's HTML changed under `home.html` or `home.css` (a broken layout, a missing hero),
    stop: the landing page assets need a toolkit release first. Report it rather than patching
    them in the project.
-6. Check the changes that alter pages without breaking the build. Since Zensical 0.1.4, icon and
-   emoji shortcodes render with `aria-hidden="true"`, so a link whose only content is a shortcode
-   (`[:lucide-mail:](mailto:...)`) has no accessible name. Give it one with an attribute list,
-   `[:lucide-mail:](mailto:...){ aria-label="Email the maintainers" }`, or add visible text.
-   The attribute list needs `attr_list`: a `markdown_extensions` list replaces the defaults, so
-   add `[project.markdown_extensions.attr_list]` when the list leaves it out (in `mkdocs.yml`,
-   `- attr_list` under `markdown_extensions:`).
+7. Check the changes below that landed after the version the site was pinned to:
+   - **Missing images fail the build** (since Zensical 0.1.6). A Markdown image whose file does not
+     exist is now a warning, so `--strict` exits 1. Run `docstool check` before the bump and fix
+     every `broken-image` and `leaves-docs-dir` finding on an image.
+   - **The header's drawer and search controls are buttons** (since zensical-ui 0.0.46, which
+     Zensical 0.1.7 installs). A script replaces the two `<label for="__drawer">` and
+     `<label for="__search">` elements with `<button>` when the page loads. Search the project's
+     CSS, JavaScript and templates for `__drawer` and `__search`; a rule for the label must also
+     match `[data-md-component="drawer"]` or `[data-md-component="search-toggle"]`.
+   - **RSS excerpts change** (since Zensical 0.1.7). The `rss` plugin cuts them from the rendered
+     page instead of the Markdown source, so subscribers may see new text. It also warns, without
+     failing `--strict`, that dates taken from git may be wrong on a shallow clone: set
+     `fetch-depth: 0` on `actions/checkout`.
+   - **Icon-only links need a name** (since Zensical 0.1.4). Icon and emoji shortcodes render with
+     `aria-hidden="true"`, so a link whose only content is a shortcode
+     (`[:lucide-mail:](mailto:...)`) has no accessible name. Give it one with an attribute list,
+     `[:lucide-mail:](mailto:...){ aria-label="Email the maintainers" }`, or add visible text. The
+     attribute list needs `attr_list`: a `markdown_extensions` list replaces the defaults, so add
+     `[project.markdown_extensions.attr_list]` when the list leaves it out (in `mkdocs.yml`,
+     `- attr_list` under `markdown_extensions:`).
 
 ## Changes to watch
 

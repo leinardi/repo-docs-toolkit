@@ -5,8 +5,8 @@ behaves, or when you need to know how a Zensical claim in the shipped text was c
 
 > **Status:** Research record, November 2026. It was the fact base for the `zensical-site` skill and
 > the config template, checked against Zensical 0.1.3 and zensical-ui 0.0.43 on 2026-11-20 by
-> official docs, the installed source and a throwaway test build, and rechecked for Zensical 0.1.5
-> and zensical-ui 0.0.44 on 2026-12-06 (Upgrade to 0.1.5 below). Zensical changes several times a
+> official docs, the installed source and a throwaway test build, and rechecked for Zensical 0.1.7
+> and zensical-ui 0.0.46 on 2026-12-24 (Upgrade to 0.1.7 below). Zensical changes several times a
 > week: recheck before relying on a fact here.
 
 ## Contents
@@ -22,16 +22,18 @@ behaves, or when you need to know how a Zensical claim in the shipped text was c
 - Migration from MkDocs
 - Roadmap and deprecations
 - Upgrade to 0.1.5, 2026-12-06
+- Upgrade to 0.1.7, 2026-12-24
 
 Tags: **V** verified in the test build or installed source, **D** stated in the official docs.
 
 ## Version and cadence
 
-- Zensical 0.1.5 (PyPI and GitHub release, 2026-12-02) pulls in zensical-ui 0.0.44 (templates and
+- Zensical 0.1.7 (PyPI and GitHub release, 2026-12-17) pulls in zensical-ui 0.0.46 (templates and
   theme). Python 3.11 or newer. MIT licence.
 - Releases: 0.0.71 (2026-10-16), 0.0.74 (2026-10-30), 0.1.0 (2026-11-05, out of alpha), 0.1.1
-  (11-10), 0.1.2 (11-17), 0.1.3 (11-20), 0.1.4 (11-27), 0.1.5 (12-02). Several releases a week, so
-  the toolkit pins one version.
+  (11-10), 0.1.2 (11-17), 0.1.3 (11-20), 0.1.4 (11-27), 0.1.5 (12-02), 0.1.6 (12-08), 0.1.7
+  (12-17). Releases come about weekly, so the toolkit pins one version.
+- 0.1.7 added the mkdocs-jupyter plugin; 0.1.6 reports missing images.
 - 0.1.5 added the git-authors plugin; 0.1.4 hid shortcode icons and emoji from assistive technology.
 - 0.1.3 added the git-revision-date-localized plugin and `zensical serve --external-origin`.
 - The changelog page redirects to the GitHub releases page.
@@ -83,15 +85,16 @@ until Zensical's own parser ships (D). What the test build showed (V):
 | --- | --- |
 | Broken page link | Warning "page does not exist", with file, line and a code frame |
 | Missing anchor, other page or same page | Warning "anchor does not exist" |
-| Broken image path | Not reported |
+| Broken Markdown image path | Warning "image does not exist" since 0.1.6; not reported before |
+| Broken raw HTML `<img>`, or an image `exclude_docs` hides | Not reported (0.1.7) |
 | External URLs | Not checked |
 | Unknown top-level key | Python `UserWarning`; fatal under `--strict` |
 | Missing `extra_css` file | Not reported, even under `--strict` (P0 spike) |
 
 - Without `--strict` the build exits 0 after "N issues found". With `--strict` it prints "Aborted
   because --strict flag is set" and exits 1, as a Python `RuntimeError` with a traceback.
-- `NO_COLOR=1` gives plain output for parsing.
-- These gaps are why docstool checks images, `extra_css` paths, nav coverage and unsupported
+- `NO_COLOR=1` does not make the diagnostics plain (0.1.7): strip the ANSI codes, as docstool does.
+- These gaps are why docstool checks raw HTML images, `extra_css` paths, nav coverage and unsupported
   plugins itself.
 
 ## Theme options and features
@@ -114,9 +117,10 @@ until Zensical's own parser ships (D). What the test build showed (V):
 
 - Plugins are native reimplementations, not the MkDocs plugin API. "Configuration for plugins not
   listed under Supported plugins is silently ignored"; unknown settings of a supported plugin are a
-  config error (D). Supported as of 0.1.5 include redirects (0.0.58), gh-admonitions (0.0.67),
+  config error (D). Supported as of 0.1.7 include redirects (0.0.58), gh-admonitions (0.0.67),
   glightbox, include-markdown, macros, mkdocstrings, social, tags, blog, offline,
-  git-revision-date-localized (0.1.3) and git-authors (0.1.5). Not supported: gen-files,
+  git-revision-date-localized (0.1.3), git-authors (0.1.5) and mkdocs-jupyter (0.1.7). Not
+  supported: gen-files,
   open-in-new-tab, `hooks`.
 - Redirects need no install. Page maps (`"old.md" = "new/page.md"`) and anchor maps
   (`"a.md#old" = "b.md#new"`) go under `[project.plugins.redirects.redirect_maps]`. Anchor redirects
@@ -193,3 +197,35 @@ until Zensical's own parser ships (D). What the test build showed (V):
   reference collector's whitespace scan, file watching, Docker and Rust dependencies, 35 new icons.
 - Proposed and declined: enabling git-authors on the plugin's own site, which would need
   `fetch-depth: 0` in `docs.yaml` and `ci.yaml`; config.md documents it instead.
+
+## Upgrade to 0.1.7, 2026-12-24
+
+- Versions: Zensical 0.1.5 to 0.1.7 (2026-12-17), zensical-ui 0.0.44 to 0.0.46 (2026-12-17).
+  pymdown-extensions stays 13.1.2; the lock moved nothing else. Every lock hash matched PyPI. Both
+  releases were a few hours short of 7 days old; the owner agreed to take them.
+- Read: the release notes of Zensical 0.1.6 and 0.1.7 and zensical-ui 0.0.45 and 0.0.46, and the
+  source diffs `v0.1.5..v0.1.7` (zensical) and `v0.0.44..v0.0.46` (ui) outside tests and CI.
+- Fact and feature: mkdocs-jupyter is supported (`_normalize_jupyter` in
+  `python/zensical/config.py`, `python/zensical/compat/jupyter.py`). Without nbconvert and jupytext
+  the build stops (V, test build); rendering with them was read in the source, not run. The
+  default `include` claims `*.py`, `*.ipynb` and `*.md`. docstool knows the plugin and reports its
+  pages as partial coverage. Not enabled anywhere: config.md and migrate.md say when to.
+- Migration: a Markdown image whose file does not exist is a warning under `invalid_links`
+  (`InvalidImage` in `crates/zensical/src/python/issues.rs`, 0.1.6), so `--strict` fails (V). Raw HTML
+  images and excluded images are still not reported (V). Upgrade step added; every claim that a
+  strict build misses images corrected.
+- Migration: the header's drawer and search labels become buttons at runtime
+  (`src/assets/javascripts/bundle.ts` and `components/search/_/index.ts` in the ui source, 0.0.46).
+  `home.css` and `home.html` use neither. Upgrade step added.
+- Migration: rss excerpts come from the rendered page, and a shallow clone prints a warning that
+  does not go through strict mode (`plugin/rss.rs`, 0.1.7; source). Upgrade step added. docstool now
+  lends and records the git history for rss when `use_git` is on (the default).
+- Fact: `./` segments and repeated slashes in a `nav` path are ignored, as in MkDocs
+  (`navigation_source` in `structure/nav.rs`, 0.1.6; V). docstool's nav check now does the same.
+- Rechecked unchanged (V, installed package, source and ui diff): `DEFAULT_MARKDOWN_EXTENSIONS`,
+  search options, the deprecated validation checks, default excludes, the scheme backgrounds,
+  `search.suggest` and `search.share` (no template or script names them), `main.html`, the logo and
+  favicon output, page and anchor redirects, a link into `exclude_docs` failing strict.
+- None for the toolkit: watcher and preview server fixes, git-authors memory and Windows paths,
+  `noscript` in minify, empty `.meta.yml` files, nav links to blog posts, themed scrollbars, Mermaid
+  math colours, annotation stacking, Docker, new icons.

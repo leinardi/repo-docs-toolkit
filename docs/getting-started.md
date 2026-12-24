@@ -8,7 +8,7 @@ Zensical site", "rewrite the README".
 
 - Python 3.11 or newer, for docstool. It uses only the standard library.
 - git: docstool reads the history with read-only commands.
-- Zensical, only for building a site. The skills pin and test Zensical 0.1.5.
+- Zensical, only for building a site. The skills pin and test Zensical 0.1.7.
 
 ## Claude Code
 

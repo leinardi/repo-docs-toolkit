@@ -98,6 +98,10 @@ Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 route must still be a page, or a redirect whose chain ends at one, and every old anchor must still
 exist on its destination.
 
+When the site publishes Jupyter notebooks (the `mkdocs-jupyter` plugin), a `notebooks` coverage row
+names pages docstool cannot fully check, and the command exits 3, or 0 or 1 with
+`--allow-partial`. `--scope repo` leaves the row out, since it does not check the site's pages.
+
 `--site-planned` is for a repository with no site yet. It reports links from pages that would be
 published to files outside `docs/` or under `docs/internal/`, and it never changes a saved baseline.
 
@@ -175,7 +179,7 @@ Audit zensical.toml or mkdocs.yml for what Zensical ignores, misses or does diff
 
 Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 
-It is checked against Zensical 0.1.5 and warns when another version is installed.
+It is checked against Zensical 0.1.7 and warns when another version is installed.
 
 ## readme
 
