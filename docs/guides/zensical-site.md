@@ -2,7 +2,7 @@
 
 The zensical-site skill sets up, migrates, audits, upgrades and deploys
 [Zensical](https://zensical.org/) documentation sites. Everything it says about Zensical is
-written for and tested with Zensical 0.1.5, which it pins.
+written for and tested with Zensical 0.1.7, which it pins.
 
 ## A new site
 
@@ -34,8 +34,8 @@ cannot be installed, the report says the URL preservation was only partly verifi
 
 ## Checks after every change
 
-A strict build is not enough: it does not catch a missing image, an unsupported plugin or a feature
-flag that does nothing. Every change ends with:
+A strict build is not enough: it does not catch an unsupported plugin, a raw HTML image with no
+file or a feature flag that does nothing. Every change ends with:
 
 ```sh
 python3 -I <skill-dir>/scripts/docstool.py site-audit

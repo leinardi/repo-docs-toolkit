@@ -44,7 +44,7 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       # --locked refuses a lock that no longer matches pyproject.toml; uv installs from the lock,
-      # hashes included. --strict fails the build on a broken link, a missing anchor or a missing
+      # hashes included. --strict fails the build on a broken link, a missing anchor, image or
       # snippet file.
       - name: Build the site
         run: uv run --project "$DOCS_UV_PROJECT" --locked zensical build --strict --clean

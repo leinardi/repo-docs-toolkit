@@ -1432,8 +1432,8 @@ class GitignoreSpec:
 # Site configuration: zensical.toml or mkdocs.yml
 # ---------------------------------------------------------------------------------------------
 
-# Zensical's built-in plugins (0.1.5); anything else in a config is silently ignored by it.
-KNOWN_ZENSICAL = "0.1.5"
+# Zensical's built-in plugins (0.1.7); anything else in a config is silently ignored by it.
+KNOWN_ZENSICAL = "0.1.7"
 # The anchor styles docstool emulates (slug --style; a site's toc.slugify maps to one of them).
 SLUG_STYLES = ("pymdownx-lower", "pymdownx-none", "python-markdown", "python-markdown-unicode")
 DEFAULT_EXCLUDES = GitignoreSpec(".*\n/templates/\n")
@@ -2893,10 +2893,11 @@ def check_site(corpus: Corpus, report: Report) -> None:
             if not any(repo.exists(normalize_path(b, name) or "") for b in bases):
                 report.add(Finding("snippet", "P1", "verified", rel, line, f"snippet {path!r} is not found under base_path {bases}"))
     home = corpus.docs.get(docs_prefix + "index.md") or corpus.docs.get(docs_prefix + "README.md")
+    notebooks = frozenset(notebook_pages(repo, site))
     if home is not None and isinstance(home.front_matter, dict) and isinstance(home.front_matter.get("home"), dict):
         for action in home.front_matter["home"].get("actions") or []:
             link = str(action.get("link", "")) if isinstance(action, dict) else ""
-            if link and not SCHEME_RE.match(link) and not _site_page_exists(repo, docs_prefix, link):
+            if link and not SCHEME_RE.match(link) and not _site_page_exists(repo, docs_prefix, link, notebooks):
                 report.add(
                     Finding(
                         "home-link", "P1", "verified", home.path, 1, f"home action {action.get('text', '')!r} links to {link}, which is not a page"
@@ -2908,14 +2909,34 @@ def check_site(corpus: Corpus, report: Report) -> None:
             report.add(Finding("front-matter", "P1", "unverified", rel, 1, f"front matter could not be read: {doc.front_matter_error}"))
 
 
-def _site_page_exists(repo: Repo, docs_prefix: str, link: str) -> bool:
+def notebook_pages(repo: Repo, site: Site) -> list[str]:
+    """The .ipynb and .py files the mkdocs-jupyter plugin publishes as pages, which docstool cannot read."""
+    pages: set[str] = set()
+    for name, value in site.plugins.items():
+        options = value if isinstance(value, dict) else {}
+        if name.split("/", 1)[0] != "mkdocs-jupyter" or options.get("enabled") is False:
+            continue
+        include, ignore = options.get("include", ["*.py", "*.ipynb", "*.md"]), options.get("ignore", [])
+        for rel in repo.files:
+            path = PurePosixPath("/" + rel)
+            if path.suffix not in (".ipynb", ".py") or not site.published(rel):
+                continue
+            # a value that is not a list fails the build; count the file rather than call it covered
+            if isinstance(ignore, list) and any(path.match(str(pattern)) for pattern in ignore if pattern):
+                continue
+            if not isinstance(include, list) or any(path.match(str(pattern)) for pattern in include if pattern):
+                pages.add(rel)
+    return sorted(pages)
+
+
+def _site_page_exists(repo: Repo, docs_prefix: str, link: str, notebooks: frozenset[str] = frozenset()) -> bool:
     path = link.split("#", 1)[0].strip("/")
     if path.endswith(".md"):
         return repo.exists(docs_prefix + path)
     candidates = (
         [f"{docs_prefix}{path}.md", f"{docs_prefix}{path}/index.md", f"{docs_prefix}{path}/README.md"] if path else [f"{docs_prefix}index.md"]
     )
-    return any(repo.exists(c) for c in candidates)
+    return any(repo.exists(c) or any(c.removesuffix(".md") + suffix in notebooks for suffix in (".ipynb", ".py")) for c in candidates)
 
 
 def select_scope(corpus: Corpus, scope: str) -> set[str]:
@@ -2943,6 +2964,11 @@ def cmd_check(args: argparse.Namespace, report: Report) -> list[str]:
     if args.scope != "repo":
         check_site(corpus, report)
     required = ["config", "nav", "exclude_docs", "markdown"]
+    notebooks = notebook_pages(repo, site) if args.scope != "repo" else []
+    if notebooks:
+        shown = ", ".join(notebooks[:5]) + (", ..." if len(notebooks) > 5 else "")
+        report.coverage.append(CoverageRow("notebooks", "partial", f"{len(notebooks)} notebook pages not read (links, anchors, images): {shown}"))
+        required.append("notebooks")
     if args.baseline and not args.built:
         raise UsageError("--baseline needs --built NEW_SITE (a docstool site-build output)")
     built = load_built(args.built, repo, site) if args.built else None
@@ -3243,7 +3269,7 @@ def walk_values(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
 # contrast
 # ---------------------------------------------------------------------------------------------
 
-# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.44).
+# The page backgrounds of Zensical's two schemes (P0 S5, zensical-ui 0.0.46).
 SCHEME_BACKGROUNDS = {"default": "#ffffff", "slate": "#0b0c0f"}
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -3692,7 +3718,7 @@ def _readme_drift(report: Report, rel: str, home_rel: str, readme: dict[str, Any
 # site-audit
 # ---------------------------------------------------------------------------------------------
 
-# Plugins Zensical 0.1.5 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
+# Plugins Zensical 0.1.7 implements (zensical/config.py, _PLUGIN_UNSUPPORTED_OPTIONS); any other
 # plugin entry is silently ignored. section-index is native, so its entry is ignored harmlessly.
 ZENSICAL_PLUGINS = frozenset(
     [
@@ -3718,6 +3744,7 @@ ZENSICAL_PLUGINS = frozenset(
         "minify",
         "mkdocs-audio",
         "mkdocs-autoapi",
+        "mkdocs-jupyter",
         "mkdocs-nav-weight",
         "mkdocs-video",
         "mkdocstrings",
@@ -3733,11 +3760,11 @@ ZENSICAL_PLUGINS = frozenset(
     ]
 )
 NATIVE_PLUGINS = frozenset({"section-index"})
-# Feature flags no template or script of zensical-ui 0.0.44 reads, and documented incompatible pairs.
+# Feature flags no template or script of zensical-ui 0.0.46 reads, and documented incompatible pairs.
 NOOP_FEATURES = frozenset({"search.suggest", "search.share"})
 INCOMPATIBLE_FEATURES = (("navigation.indexes", "toc.integrate"), ("navigation.prune", "navigation.expand"))
 SEARCH_OPTIONS = frozenset({"enabled", "separator"})
-# The [project.validation] checks Zensical 0.1.5 marks deprecated in their current form.
+# The [project.validation] checks Zensical 0.1.7 marks deprecated in their current form.
 DEPRECATED_VALIDATION = frozenset(
     {"unresolved_references", "unresolved_footnotes", "unused_definitions", "unused_footnotes", "shadowed_definitions", "shadowed_footnotes"}
 )
@@ -5803,7 +5830,7 @@ def build_inputs(repo: Repo, site: Site) -> tuple[dict[str, str], list[str]]:
                 if inputs["git:shallow"] == "unknown" and repo.is_git:
                     partial.append("git history: its shallow boundary could not be read")
             if canonical == "git-authors" and enabled:
-                # Zensical 0.1.5 blames each page through git, which reads .mailmap, and joins
+                # Zensical 0.1.7 blames each page through git, which reads .mailmap, and joins
                 # ignore_commits to the config file's directory (an absolute path replaces it)
                 def staged(rel: str | None, label: str, required: bool, plugin: str = name) -> None:
                     real = repo.realpath(rel) if rel is not None else None

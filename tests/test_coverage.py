@@ -84,6 +84,32 @@ def test_unsupported_yaml_blocks_check_and_plan(tmp_path: Path) -> None:
         assert {r["input"]: r["state"] for r in report["coverage"]}["config"] != "complete"
 
 
+def test_notebook_pages_are_partial_coverage(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    (repo / "docs" / "demo.ipynb").write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n', encoding="utf-8")
+    (repo / "docs" / "script.py").write_text("# %%\n", encoding="utf-8")
+    config = repo / "zensical.toml"
+    base = config.read_text(encoding="utf-8")
+
+    def row(options: str | None) -> tuple[int, str]:
+        config.write_text(base + ("" if options is None else f"\n[project.plugins.mkdocs-jupyter]\n{options}\n"), encoding="utf-8")
+        code, report = docstool_json(repo, "check")
+        return code, next((r["reason"] for r in report["coverage"] if r["input"] == "notebooks"), "")
+
+    code, detail = row("")
+    assert code == 3
+    assert "docs/demo.ipynb" in detail and "docs/script.py" in detail
+    code, detail = row('include = ["*.ipynb"]')
+    assert code == 3
+    assert "docs/script.py" not in detail
+    code, detail = row('ignore = ["docs/*.py"]')
+    assert code == 3
+    assert "docs/script.py" not in detail
+    # controls: without the plugin, disabled, or with nothing it claims, the files are plain assets
+    for options in (None, "enabled = false", 'include = ["*.md"]'):
+        assert row(options) == (0, ""), options
+
+
 def test_undecodable_text_blocks_plan_apply(tmp_path: Path) -> None:
     repo = make_repo("messy-docs", tmp_path)
     (repo / "notes.txt").write_bytes(b"caf\xe9 docs/release.md\n")
