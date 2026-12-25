@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/leinardi/ai-code-review/v1/schema/settings.schema.json
+#
+# How https://github.com/leinardi/ai-code-review reviews the pull requests here. Only the version on
+# main counts. AGENTS.md ("Pull request reviews") says how to work with it.
+
+# gh-leinardi-iac requires the check this reports, so switching it off here blocks every merge.
+approve: true
+
+guidance:
+  - .agents/skills/adversarial-review/SKILL.md
+  - AGENTS.md
+
+instructions:
+  - text: |
+      CI runs the gates, so do not report missing evidence that they were run.
+  - text: |
+      These files are copies from make-common, where a change to them is made and reviewed. Report
+      only an edit that does not come from there, or what would break this repository.
+    paths:
+      - .mk/.mk-common-version
+      - .mk/help.mk
+      - .mk/pre-commit.mk
+      - .mk/zensical.mk
+      - scripts/bootstrap-mk-common.sh
+
+# Not written here: copies that a script writes and the check-vendored hook compares with their
+# source (which is reviewed), and verbatim third-party text. Lock files are left out by default;
+# requirements/a11y.txt is reviewed, or an update of nothing but its pins would get no result.
+exclude:
+  - docs/stylesheets/home.css
+  - skills/repo-readme/assets/CODE_OF_CONDUCT.contributor-covenant.md
+  - skills/repo-readme/scripts/docstool.py
+  - skills/zensical-site/scripts/docstool.py
+
+skip:
+  titles: [WIP]
+
+related:
+  - repos:
+      - leinardi/gh-reusable-workflows
+      - leinardi/gha-pre-commit-reviewdog-actions
+      - leinardi/make-common
+    why: >-
+      The release and warm-up workflows and the reviewdog and commit message actions that
+      .github/workflows/ calls, and the make fragments, bootstrap script and license header hook
+      taken from make-common, all pinned here. Look there when a pin moves, or for the inputs of a
+      call.
+    clone: on-demand
+  - repos:
+      - leinardi/bitgauge
+      - leinardi/cautes
+      - leinardi/gx52
+      - leinardi/swarm-device-access
+    why: >-
+      Sites built with the zensical-site skill, with their own copies of its home.html and home.css
+      and a zensical.toml from its template. Look there when a change to those assets, or to what
+      they expect of a site, could break a site that takes the new version.
+    clone: on-demand

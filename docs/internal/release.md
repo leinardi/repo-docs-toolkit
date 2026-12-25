@@ -29,8 +29,8 @@ plugin dependency resolver looks for.
 
 - Settings, Actions, General: "Allow GitHub Actions to create and approve pull requests" is on.
   Without it the bump run fails.
-- The branch ruleset on `main` requires the `ci-result` check and allows merge commits; squash
-  and rebase merging are off, so the bump commit lands as it is.
+- The branch ruleset on `main` requires the `ci-result` and `ai-code-review (main)` checks and
+  allows merge commits; squash and rebase merging are off, so the bump commit lands as it is.
 - Settings, Pages, Source: "GitHub Actions", for the documentation site (`docs.yaml`).
 
 ## The steps
@@ -41,7 +41,8 @@ plugin dependency resolver looks for.
    major.
 3. Dispatch: `gh workflow run release.yaml`, or `-f version=X.Y.Z` to choose the version.
 4. Review the pull request: one commit, one changed line in `.claude-plugin/plugin.json`.
-5. Merge it with a merge commit once its checks are green.
+5. Merge it with a merge commit once its CI is green. A pull request opened with `GITHUB_TOKEN`
+   gets no automatic review, so it is merged with the maintainer's bypass.
 6. Watch the Release run on `main`. When it ends, the release page lists the tag and the notes
    generated from the merged pull requests.
 7. Check the install from a clean Claude Code profile:

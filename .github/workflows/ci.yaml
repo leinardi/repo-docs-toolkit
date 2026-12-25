@@ -444,8 +444,8 @@ jobs:
           from-ref: ${{ github.event.pull_request.base.sha || 'origin/main' }}
           to-ref: ${{ github.event.pull_request.head.sha || 'HEAD' }}
 
-  # The one required check that stands for the rest: GitHub counts a skipped required job as passing,
-  # so this job runs always and decides. Every needed job must succeed, except that on a push
+  # The one required check of CI, which stands for the rest: GitHub counts a skipped required job as
+  # passing, so this job runs always and decides. Every needed job must succeed, except that on a push
   # conventional-commits is skipped by design.
   ci-result:
     if: always()
