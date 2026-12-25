@@ -37,6 +37,9 @@ make validate-plugin  # needs the claude CLI
 
 Every change lands through a pull request against `main` with the required CI checks green.
 
+An automatic reviewer comments on pull requests. On one from a fork, a maintainer starts it. If one
+of its findings is wrong, say why in its conversation.
+
 ## Commit messages
 
 All commits must follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
