@@ -1,0 +1,6 @@
+---
+# These files are copied into other repositories: their relative links (CONTRIBUTING.md, LICENSE,
+# docs/internal/release.md) point at files of that repository. Settings merge with skills/ and the
+# root.
+config:
+  relative-links: false
