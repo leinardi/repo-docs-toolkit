@@ -325,16 +325,25 @@ def test_keyboard_reaches_everything_in_order_with_a_visible_focus(browser: Brow
     assert not missing, missing
 
 
+@pytest.mark.parametrize("marker", ["class", "fragment"])
 @pytest.mark.parametrize("scheme", SCHEMES)
-def test_only_the_shown_screenshot_is_a_link(browser: Browser, served: dict[str, str], scheme: str) -> None:
+def test_only_the_shown_screenshot_is_a_link(browser: Browser, served: dict[str, str], scheme: str, marker: str) -> None:
     page = open_page(browser, served["gtk-app"], color_scheme=scheme)
     links = page.locator(".rdt-showcase .glightbox")
     assert links.count() == 2
+    if marker == "fragment":  # the theme's own marker, which pages written before the classes still use
+        page.locator(".rdt-showcase img").evaluate_all(
+            """(els) => els.forEach((el) => {
+              const name = el.classList.contains('only-light') ? 'only-light' : 'only-dark';
+              el.classList.remove(name);
+              el.setAttribute('src', el.getAttribute('src') + '#' + name);
+            })"""
+        )
     # the hidden variant's link is no tab stop: it would have no name and nothing to see
     focusable = links.evaluate_all("(els) => els.filter((el) => { el.focus(); return document.activeElement === el; }).map((el) => el.href)")
     assert len(focusable) == 1
-    assert focusable[0].endswith(f"#only-{scheme}")
-    # the theme still hides the image itself: that is how the lightbox leaves it out of the gallery
+    assert focusable[0].endswith(f"/screenshot-{scheme}.svg")
+    # the image itself is hidden too: that is how the lightbox leaves it out of the gallery
     shown = links.evaluate_all("(els) => els.map((el) => getComputedStyle(el.querySelector('img')).display !== 'none')")
     assert shown == [scheme == "light", scheme == "dark"]
     # the wrapped image keeps the window card

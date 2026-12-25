@@ -12,8 +12,8 @@ home:
 
 <div class="rdt-showcase" markdown>
 
-![Driftwood's main window with a note open](assets/screenshot-light.svg#only-light)
-![Driftwood's main window with a note open, dark style](assets/screenshot-dark.svg#only-dark)
+![Driftwood's main window with a note open](assets/screenshot-light.svg){ .only-light }
+![Driftwood's main window with a note open, dark style](assets/screenshot-dark.svg){ .only-dark }
 
 </div>
 
