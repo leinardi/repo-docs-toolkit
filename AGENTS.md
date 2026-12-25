@@ -104,7 +104,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `tests/**`, `scripts/**`, `.mk/**` | `make test`; for the bump, `make release-bump VERSION=<higher>` shows a one-line diff (then restore the file) |
 | `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`; reason through each trigger the workflow has |
 | `docs/**`, `zensical.toml`, `README.md`, `tools/docs/**` | `make docs-verify` (needs uv); `make test` for `docs/reference/docstool.md`, which must cover every docstool option |
-| `**/*.md` | `make check` (markdownlint, lychee); prose wrapped at 100 columns outside `skills/` |
+| `**/*.md` | `make check` (markdownlint, relative links included); prose wrapped at 100 columns outside `skills/` |
 
 ## Pull request reviews
 

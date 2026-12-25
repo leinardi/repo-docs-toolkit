@@ -105,8 +105,11 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
     page = Page(landing_sites["gtk-app"] / "index.html")
     images = [attrs for tag, attrs in page.tags if tag == "img"]
     sources = [attrs["src"] for attrs in images]
-    assert sum(src.endswith("#only-light") for src in sources) == 2
-    assert sum(src.endswith("#only-dark") for src in sources) == 2
+    # The template marks the logo with the theme's fragments, the page marks its screenshots with classes.
+    for scheme in ("light", "dark"):
+        assert sum(src.endswith(f"#only-{scheme}") for src in sources) == 1
+        marked = [attrs["src"] for attrs in images if f"only-{scheme}" in attrs.get("class", "").split()]
+        assert marked == [f"assets/screenshot-{scheme}.svg"]
     assert all("alt" in attrs for attrs in images)
 
 
@@ -114,8 +117,8 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
 def test_screenshots_open_full_size_and_the_logo_does_not(landing_sites: dict[str, Path]) -> None:
     page = Page(landing_sites["gtk-app"] / "index.html")
     assert [attrs["href"] for attrs in page.with_class("glightbox", "a")] == [
-        "assets/screenshot-light.svg#only-light",
-        "assets/screenshot-dark.svg#only-dark",
+        "assets/screenshot-light.svg",
+        "assets/screenshot-dark.svg",
     ]
 
 

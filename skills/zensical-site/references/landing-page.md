@@ -180,12 +180,17 @@ home:
 ---
 ```
 
-Screenshots for both schemes use the theme's fragments, one image each:
+Screenshots for both schemes are one image each, marked with a class `home.css` reads:
 
 ```markdown
-![Main window](assets/shot-light.png#only-light)
-![Main window, dark style](assets/shot-dark.png#only-dark)
+![Main window](assets/shot-light.png){ .only-light }
+![Main window, dark style](assets/shot-dark.png){ .only-dark }
 ```
+
+The classes need the current `home.css`: on a site whose copy has no `img.only-light` rule, replace
+that copy with the shipped file first, or both images show. The theme's own marker, `#only-light` or
+`#only-dark` at the end of the address, works too, but link checkers read it as a broken fragment.
+Outside the landing page only the theme's marker works.
 
 Every image needs alt text; the logo's is empty because the name follows it. The template's
 `glightbox` plugin opens a screenshot full size on a click ([config.md](config.md)), so use the

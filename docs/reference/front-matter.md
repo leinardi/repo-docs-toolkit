@@ -35,7 +35,7 @@ home:
 The body is plain Markdown, in this order:
 
 1. `<div class="rdt-showcase" markdown>`: a code block, a terminal session or a pair of
-   screenshots (`#only-light` and `#only-dark`).
+   screenshots (`{ .only-light }` and `{ .only-dark }` after the images).
 2. `<div class="rdt-install" markdown>`: content tabs, at most four, or a single code block.
 3. `## Features`: grid cards, at most four, each a bold title and one or two sentences. The
    titles must match the README's feature bullets.

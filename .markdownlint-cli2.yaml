@@ -1,6 +1,7 @@
 ---
 customRules:
   - markdownlint-rule-table-format
+  - markdownlint-rule-relative-links
 
 # Built-in rules: everything on, with these adjustments.
 config:
@@ -21,6 +22,10 @@ config:
   no-duplicate-heading:
     siblings_only: true
 
+  # Custom rule: every relative link, image and fragment in the Markdown resolves, offline. It does
+  # not read HTML tags (<a href>, <img src>). A fragment within the same file is built-in MD051's.
+  relative-links: true
+
   # Disable built-in MD060 because it reports table style issues,
   # but does not auto-fix them.
   table-column-style: false
@@ -32,8 +37,11 @@ config:
     fix: true
     fixApplicator: true
 
-# Copied verbatim from its publisher (THIRD_PARTY_NOTICES.md): a lint fix would change the text.
 ignores:
+  # The docstool fixtures hold planted faults on purpose, like the top-level exclude of
+  # .pre-commit-config.yaml, which a hook that is passed no files does not see.
+  - "tests/fixtures/**"
+  # Copied verbatim from its publisher (THIRD_PARTY_NOTICES.md): a lint fix would change the text.
   - "skills/repo-readme/assets/CODE_OF_CONDUCT.contributor-covenant.md"
 
 # Fix any fixable errors
