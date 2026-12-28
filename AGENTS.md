@@ -110,8 +110,7 @@ Run before considering an edit done. `make check` applies to every row.
 
 [ai-code-review](https://github.com/leinardi/ai-code-review) reviews every pull request with Claude
 (`.github/workflows/ai-review.yaml`, settings in `.ai-code-review.yaml`; the versions on `main`
-count). The App `leinardi-ai-review-public` posts the results. It replaces CodeRabbit: do not comment
-`@coderabbitai` any more.
+count). The App `leinardi-ai-review-public` posts the results.
 
 - **It starts by itself** when a pull request is opened, marked ready or pushed to. Comment `/review`,
   with nothing else in the comment, to get a review again or after a failed one. Every review uses the

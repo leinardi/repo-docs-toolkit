@@ -62,7 +62,9 @@ Read `AGENTS.md`: its rules are review checks.
   a `partial` row, never exit 0.
 - **Side effects**: docstool writes only what its command documents; no
   network access, no project code outside `site-build`, no writing git
-  commands, no path outside `--root` (try `..`, absolute paths and symlinks).
+  commands against the repository (`site-build` may create a git repository in
+  its own temporary staging directory), no path outside `--root` (try `..`,
+  absolute paths and symlinks).
 
 ## 4. Consistency passes
 
@@ -80,8 +82,9 @@ Read `AGENTS.md`: its rules are review checks.
 
 ## 5. Gates
 
-Run `make check`, `make test` and `make validate-plugin`; say so explicitly
-when the host cannot run one.
+Run `make check`, `make test`, `make validate-plugin` and every other gate that
+the validation matrix in `AGENTS.md` lists for the changed files; say so
+explicitly when the host cannot run one.
 
 ## 6. Report
 
