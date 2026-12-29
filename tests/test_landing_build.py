@@ -36,6 +36,15 @@ from pathlib import Path
 import pytest
 from conftest import LANDING_EXAMPLES, ZENSICAL_SITE, require_or_skip
 
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+GTK_SCREENS = ("screenshot", "search", "shortcuts", "narrow")
+# What each example shows after the hero. They illustrate different structures: no two may match.
+SECTIONS = {
+    "cli": ["h2", "ol", "h2", "ul", "h2", "rdt-install"],
+    "gtk-app": ["rdt-showcase", "rdt-install", "h2", "rdt-gallery", "h2", "cards"],
+    "library": ["h2", "rdt-pair", "h2", "ol", "h2", "table", "h2", "rdt-install", "h2", "ul"],
+}
+
 
 class Page(HTMLParser):
     """The tags of one built page: (tag, attributes) in document order."""
@@ -43,13 +52,43 @@ class Page(HTMLParser):
     def __init__(self, path: Path) -> None:
         super().__init__()
         self.tags: list[tuple[str, dict[str, str]]] = []
+        self.events: list[tuple[str, str, list[str]]] = []
         self.feed(path.read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.tags.append((tag, {key: value or "" for key, value in attrs}))
+        self.events.append(("start", tag, self.tags[-1][1].get("class", "").split()))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag not in VOID:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        self.events.append(("end", tag, []))
 
     def with_class(self, name: str, tag: str | None = None) -> list[dict[str, str]]:
         return [attrs for t, attrs in self.tags if name in attrs.get("class", "").split() and tag in (None, t)]
+
+    def sections(self) -> list[str]:
+        """The direct children of the homepage wrapper, in order: a class of ours, or the tag."""
+        found: list[str] = []
+        stack: list[str] = []
+        depth = None
+        for kind, tag, classes in self.events:
+            if kind == "end":
+                while stack and stack.pop() != tag:
+                    pass
+                if depth is not None and len(stack) < depth:
+                    break
+                continue
+            if depth is not None and len(stack) == depth:
+                found.append(next((c for c in classes if c.startswith("rdt-") or c == "cards"), tag))
+            if tag not in VOID:
+                stack.append(tag)
+            if "rdt-home" in classes:
+                depth = len(stack)
+        return found
 
     def component(self, name: str) -> list[dict[str, str]]:
         return [attrs for _, attrs in self.tags if attrs.get("data-md-component") == name]
@@ -74,20 +113,22 @@ def test_homepage_has_one_hero_and_the_native_chrome(landing_sites: dict[str, Pa
     stylesheets = [attrs["href"] for tag, attrs in page.tags if tag == "link" and attrs.get("rel") == "stylesheet"]
     assert "./stylesheets/home.css" in stylesheets
     assert "./stylesheets/brand.css" in stylesheets
-    # A primary call to action, and four feature cards.
     assert page.with_class("md-button--primary", "a")
-    cards = page.with_class("cards")
-    assert len(cards) == 1
-    assert len(page.with_class("rdt-showcase")) == 1
-    assert len(page.with_class("rdt-install")) == 1
 
 
 @pytest.mark.zensical
 @pytest.mark.parametrize("name", LANDING_EXAMPLES)
-def test_feature_cards_have_four_items(landing_sites: dict[str, Path], name: str) -> None:
-    html = (landing_sites[name] / "index.html").read_text(encoding="utf-8")
-    cards = html.split('<div class="grid cards">', 1)[1].split("</ul>", 1)[0]
-    assert cards.count("<li>") == 4
+def test_each_example_shows_its_own_sections(landing_sites: dict[str, Path], name: str) -> None:
+    assert Page(landing_sites[name] / "index.html").sections() == ["rdt-hero", *SECTIONS[name]]
+
+
+def test_the_examples_have_different_structures() -> None:
+    assert set(SECTIONS) == set(LANDING_EXAMPLES)
+    assert len({tuple(sections) for sections in SECTIONS.values()}) == len(SECTIONS)
+    for sections in SECTIONS.values():
+        # Three to five sections: a heading opens each one but the showcase and the install beside the hero.
+        opened = sections.count("h2") + (2 if sections[0] == "rdt-showcase" else 0)
+        assert 3 <= opened <= 5
 
 
 @pytest.mark.zensical
@@ -109,7 +150,7 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
     for scheme in ("light", "dark"):
         assert sum(src.endswith(f"#only-{scheme}") for src in sources) == 1
         marked = [attrs["src"] for attrs in images if f"only-{scheme}" in attrs.get("class", "").split()]
-        assert marked == [f"assets/screenshot-{scheme}.svg"]
+        assert marked == [f"assets/{shot}-{scheme}.svg" for shot in GTK_SCREENS]
     assert all("alt" in attrs for attrs in images)
 
 
@@ -117,8 +158,7 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
 def test_screenshots_open_full_size_and_the_logo_does_not(landing_sites: dict[str, Path]) -> None:
     page = Page(landing_sites["gtk-app"] / "index.html")
     assert [attrs["href"] for attrs in page.with_class("glightbox", "a")] == [
-        "assets/screenshot-light.svg",
-        "assets/screenshot-dark.svg",
+        f"assets/{shot}-{scheme}.svg" for shot in GTK_SCREENS for scheme in ("light", "dark")
     ]
 
 
@@ -211,7 +251,7 @@ def build_with_snippet(root: Path, compose: str, section: str) -> subprocess.Com
 
 @pytest.mark.zensical
 def test_a_snippet_section_shows_only_its_part_of_the_file(tmp_path: Path) -> None:
-    # landing-page.md, Step 3: a long compose file is shown through a snippet section.
+    # landing-page.md, Step 4: a long compose file is shown through a snippet section.
     result = build_with_snippet(tmp_path / "ok", COMPOSE, "service")
     assert result.returncode == 0, result.stdout + result.stderr
     home = (tmp_path / "ok" / "site" / "index.html").read_text(encoding="utf-8")

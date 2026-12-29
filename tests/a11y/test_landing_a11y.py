@@ -33,6 +33,7 @@ keyboard and the motion stay a manual checklist (skills/zensical-site/references
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 import threading
 from collections.abc import Iterator
@@ -96,25 +97,35 @@ CONTRAST_JS = """
 }
 """
 
-# Text pairs: selector, what it is, required on every example. Each needs 4.5:1, or 3:1 as large
-# text. The optional ones exist only where the example uses them (a second line, install tabs).
+EVERY = tuple(LANDING_EXAMPLES)
+# Text pairs: selector, what it is, the examples that have it. Each needs 4.5:1, or 3:1 as large text.
+# An element that is missing where it is listed, or present where it is not, fails: a section that
+# moves out of the examples cannot leave its check behind without anyone noticing.
 TEXT_PAIRS = (
-    (".rdt-hero__name", "project name", True),
-    (".rdt-hero__text", "second line of the name", False),
-    (".rdt-hero__tagline", "tagline", True),
-    (".rdt-hero__actions .md-button--primary", "primary button text", True),
-    (".rdt-hero__actions .md-button:not(.md-button--primary)", "secondary button text", True),
-    (".rdt-install .tabbed-labels > label:nth-child(1)", "selected install tab", False),
-    (".rdt-install .tabbed-labels > label:nth-child(2)", "unselected install tab", False),
-    (".rdt-install code", "install command", True),
-    (".rdt-home .grid.cards li strong", "feature card title", True),
-    (".rdt-home .grid.cards li p:last-child", "feature card text", True),
+    (".rdt-hero__name", "project name", EVERY),
+    (".rdt-hero__text", "second line of the name", ("cli", "library")),
+    (".rdt-hero__tagline", "tagline", EVERY),
+    (".rdt-hero__actions .md-button--primary", "primary button text", EVERY),
+    (".rdt-hero__actions .md-button:not(.md-button--primary)", "secondary button text", EVERY),
+    (".rdt-install .tabbed-labels > label:nth-child(1)", "selected install tab", ("cli", "library")),
+    (".rdt-install .tabbed-labels > label:nth-child(2)", "unselected install tab", ("cli", "library")),
+    (".rdt-install code", "install command", EVERY),
+    (".rdt-home .grid.cards li strong", "feature card title", ("gtk-app",)),
+    (".rdt-home .grid.cards li p:last-child", "feature card text", ("gtk-app",)),
+    (".rdt-gallery > p", "gallery caption", ("gtk-app",)),
+    (".rdt-home > h2", "section heading", EVERY),
+    (".rdt-home > ol > li", "numbered step", ("cli", "library")),
+    (".rdt-home > ul > li", "list item", ("cli", "library")),
+    (".rdt-home > ul > li a", "link in a list", ("library",)),
+    (".rdt-pair .filename", "title of a paired block", ("library",)),
+    (".rdt-home table th", "table heading", ("library",)),
+    (".rdt-home table td", "table cell", ("library",)),
 )
-# Non-text pairs (WCAG 1.4.11, 3:1): selector, CSS property, what it is, required on every example.
+# Non-text pairs (WCAG 1.4.11, 3:1): selector, CSS property, what it is, the examples that have it.
 GRAPHIC_PAIRS = (
-    (".rdt-install .tabbed-labels > label:nth-child(1)", "box-shadow", "selected tab marker", False),
-    (".rdt-home .grid.cards .lg", "color", "feature icon on its tile", True),
-    (".rdt-home .md-code__button", "color", "copy button", True),
+    (".rdt-install .tabbed-labels > label:nth-child(1)", "box-shadow", "selected tab marker", ("cli", "library")),
+    (".rdt-home .grid.cards .lg", "color", "feature icon on its tile", ("gtk-app",)),
+    (".rdt-home .md-code__button", "color", "copy button", EVERY),
 )
 
 
@@ -178,17 +189,20 @@ def present(page: Page, selector: str) -> bool:
 def test_text_contrast(browser: Browser, served: dict[str, str], name: str, scheme: str) -> None:
     page = open_page(browser, served[name], color_scheme=scheme)
     failures = []
-    for selector, what, required in TEXT_PAIRS:
-        if not present(page, selector):
-            assert not required, f"{what} ({selector}) is missing"
+    for selector, what, examples in TEXT_PAIRS:
+        assert present(page, selector) == (name in examples), f"{what} ({selector})"
+        if name not in examples:
             continue
         result = ratio(page, selector)
         minimum = 3.0 if result["large"] else 4.5
         if result["ratio"] < minimum:
             failures.append(f"{what}: {result['ratio']:.2f} < {minimum} ({result['fg']})")
-    # The theme's link colour, on the page and on a feature card (probe links: the examples
-    # have no prose links on the homepage).
-    for host, what in ((".rdt-home", "link on the page"), (".rdt-home .grid.cards li", "link on a feature card")):
+    # The theme's link colour, on the page and on a feature card (probe links: not
+    # every example has prose links on the homepage).
+    hosts = [(".rdt-home", "link on the page")]
+    if name == "gtk-app":
+        hosts.append((".rdt-home .grid.cards li", "link on a feature card"))
+    for host, what in hosts:
         result = page.locator(host).first.evaluate(
             f"(host) => {{ const a = document.createElement('a'); a.href = '#'; a.textContent = 'link'; host.append(a);"
             f" const r = ({CONTRAST_JS})([a, 'color']); a.remove(); return r; }}"
@@ -220,9 +234,9 @@ def keyboard_focus(page: Page, locator: Any) -> None:
 def test_graphics_and_states_contrast(browser: Browser, served: dict[str, str], name: str, scheme: str) -> None:
     page = open_page(browser, served[name], color_scheme=scheme)
     failures = []
-    for selector, prop, what, required in GRAPHIC_PAIRS:
-        if not present(page, selector):
-            assert not required, f"{what} ({selector}) is missing"
+    for selector, prop, what, examples in GRAPHIC_PAIRS:
+        assert present(page, selector) == (name in examples), f"{what} ({selector})"
+        if name not in examples:
             continue
         result = ratio(page, selector, prop)
         if result["ratio"] < 3.0:
@@ -231,9 +245,10 @@ def test_graphics_and_states_contrast(browser: Browser, served: dict[str, str], 
     hovers = [
         (".rdt-hero__actions .md-button--primary", "color", 4.5, "primary button on hover"),
         (".rdt-hero__actions .md-button:not(.md-button--primary)", "color", 4.5, "secondary button on hover"),
-        (".rdt-home .grid.cards li", "border-top-color", 3.0, "feature card border on hover"),
         (".rdt-home .md-code__button", "color", 3.0, "copy button on hover"),
     ]
+    if name == "gtk-app":
+        hovers.append((".rdt-home .grid.cards li", "border-top-color", 3.0, "feature card border on hover"))
     if present(page, ".rdt-install .tabbed-labels"):
         hovers.append((".rdt-install .tabbed-labels > label:nth-child(2)", "color", 4.5, "unselected install tab on hover"))
     for selector, prop, minimum, what in hovers:
@@ -366,14 +381,25 @@ def test_reduced_motion_stops_the_animation(browser: Browser, served: dict[str, 
     page = open_page(browser, served[name], reduced_motion="reduce")
     hero = page.locator(".rdt-hero").evaluate("(el) => getComputedStyle(el).animationName")
     assert hero == "none"
-    durations = page.locator(".rdt-home .grid.cards li").first.evaluate("(el) => getComputedStyle(el).transitionDuration")
-    assert all(float(value.strip().rstrip("s")) <= 0.01 for value in durations.split(","))
+    cards = page.locator(".rdt-home .grid.cards li")
+    assert (cards.count() > 0) == (name == "gtk-app")
+    for durations in cards.evaluate_all("(els) => els.map((el) => getComputedStyle(el).transitionDuration)"):
+        assert all(float(value.strip().rstrip("s")) <= 0.01 for value in durations.split(","))
+
+
+# The real proof each example leads with, and what else it shows.
+PROOF = {"cli": (".rdt-home > ol pre",), "gtk-app": (".rdt-showcase img:visible",), "library": (".rdt-pair pre",)}
+AFTER_PROOF = {
+    "cli": (".rdt-home > ul > li", ".rdt-install pre"),
+    "gtk-app": (".rdt-gallery img:visible", ".rdt-home .grid.cards li"),
+    "library": (".rdt-home > ol > li", ".rdt-home table", ".rdt-home > ul a"),
+}
 
 
 @pytest.mark.parametrize("name", LANDING_EXAMPLES)
 def test_works_without_javascript(browser: Browser, served: dict[str, str], name: str) -> None:
     page = open_page(browser, served[name], java_script_enabled=False)
-    for selector in (".rdt-hero__name", ".rdt-hero__tagline", ".rdt-hero__actions a", ".rdt-home .grid.cards li"):
+    for selector in (".rdt-hero__name", ".rdt-hero__tagline", ".rdt-hero__actions a", *PROOF[name], *AFTER_PROOF[name]):
         assert page.locator(selector).first.is_visible(), selector
     labels = page.locator(".rdt-install .tabbed-labels > label")
     for index in range(labels.count()):
@@ -399,9 +425,8 @@ LAYOUT_JS = """
 """
 
 
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
-def test_without_a_showcase_the_hero_is_centred_on_wide_screens(browser: Browser, served: dict[str, str], name: str) -> None:
-    page = open_page(browser, served[name])
+def test_an_install_block_right_after_the_hero_is_centred_with_it(browser: Browser, served: dict[str, str]) -> None:
+    page = open_page(browser, served["gtk-app"])
     page.locator(".rdt-showcase").evaluate("(el) => el.remove()")
     layout = page.evaluate(LAYOUT_JS)
     assert layout["align"] == "center", layout
@@ -413,6 +438,175 @@ def test_without_a_showcase_the_hero_is_centred_on_wide_screens(browser: Browser
     narrow = page.evaluate(LAYOUT_JS)
     assert narrow["align"] in ("start", "left"), narrow
     assert abs(narrow["install"]["left"]) <= 1, narrow
+
+
+# The visible children of the homepage wrapper in source order, with their boxes.
+SECTIONS_JS = """
+() => {
+  const home = document.querySelector('.rdt-home').getBoundingClientRect();
+  return [...document.querySelector('.rdt-home').children]
+    .filter((el) => el.getBoundingClientRect().height > 0)
+    .map((el) => {
+      const box = el.getBoundingClientRect();
+      const name = [...el.classList].find((c) => c.startsWith('rdt-')) || el.tagName.toLowerCase();
+      return { name, left: box.left - home.left, right: home.right - box.right, top: box.top, bottom: box.bottom };
+    });
+}
+"""
+
+
+def assert_in_source_order(boxes: list[dict[str, Any]]) -> None:
+    for above, below in itertools.pairwise(boxes):
+        assert below["top"] >= above["bottom"] - 1, (above, below)
+
+
+@pytest.mark.parametrize("name", ["cli", "library"])
+def test_text_after_the_hero_gives_one_left_aligned_column(browser: Browser, served: dict[str, str], name: str) -> None:
+    page = open_page(browser, served[name], viewport={"width": 1440, "height": 900})
+    assert page.evaluate(LAYOUT_JS)["align"] in ("start", "left")
+    boxes = page.evaluate(SECTIONS_JS)
+    # lists are indented by the theme, and the script-made table wrapper reaches into the margin
+    assert all(abs(box["left"]) <= 1 for box in boxes if box["name"].startswith(("rdt-", "h2"))), boxes
+    install = next(box for box in boxes if box["name"] == "rdt-install")
+    assert abs(install["right"]) <= 1, install
+    assert_in_source_order(boxes)
+
+
+@pytest.mark.parametrize("width", [1440, 768, 390])
+def test_a_showcase_and_an_install_block_lower_on_the_page_stay_there(browser: Browser, served: dict[str, str], width: int) -> None:
+    page = open_page(browser, served["gtk-app"], viewport={"width": width, "height": 900})
+    page.evaluate(
+        """() => {
+          const home = document.querySelector('.rdt-home');
+          home.append(home.querySelector('.rdt-showcase'), home.querySelector('.rdt-install'));
+        }"""
+    )
+    boxes = page.evaluate(SECTIONS_JS)
+    assert [box["name"] for box in boxes][-2:] == ["rdt-showcase", "rdt-install"]
+    assert all(abs(box["left"]) <= 1 and abs(box["right"]) <= 1 for box in boxes[-2:]), boxes
+    assert_in_source_order(boxes)
+
+
+@pytest.mark.parametrize("width", [1440, 768, 390])
+def test_a_showcase_right_after_the_hero_stands_beside_it_on_wide_screens(browser: Browser, served: dict[str, str], width: int) -> None:
+    page = open_page(browser, served["gtk-app"], viewport={"width": width, "height": 900})
+    hero, showcase, install, *rest = page.evaluate(SECTIONS_JS)
+    assert [hero["name"], showcase["name"], install["name"]] == ["rdt-hero", "rdt-showcase", "rdt-install"]
+    if width == 1440:
+        assert showcase["left"] > 0 and showcase["top"] < hero["bottom"], (hero, showcase)
+        assert install["top"] >= hero["bottom"] - 1 and abs(install["left"]) <= 1, (hero, install)
+        assert_in_source_order([install, *rest])
+        assert rest[0]["top"] >= showcase["bottom"] - 1
+    else:
+        assert_in_source_order([hero, showcase, install, *rest])
+
+
+@pytest.mark.parametrize("width", [1440, 768, 390])
+@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+def test_tab_moves_through_the_sections_in_page_order(browser: Browser, served: dict[str, str], name: str, width: int) -> None:
+    page = open_page(browser, served[name], viewport={"width": width, "height": 900})
+    visited: list[int] = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        index = page.evaluate(
+            """() => {
+              const home = document.querySelector('.rdt-home');
+              return [...home.children].findIndex((el) => el.contains(document.activeElement));
+            }"""
+        )
+        if index >= 0:
+            visited.append(index)
+        elif visited:
+            break
+    assert len(set(visited)) >= 3, visited
+    assert visited == sorted(visited), visited
+
+
+@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+def test_the_proof_is_on_the_first_screen(browser: Browser, served: dict[str, str], name: str) -> None:
+    page = open_page(browser, served[name], viewport={"width": 1440, "height": 900})
+    box = page.locator(PROOF[name][0]).first.bounding_box()
+    assert box is not None
+    assert box["y"] + min(box["height"], 200) <= 900, box
+
+
+@pytest.mark.parametrize(
+    ("count", "wide", "medium"),
+    [(3, [3], [2, 1]), (4, [4], [2, 2]), (5, [3, 2], [2, 2, 1]), (6, [3, 3], [2, 2, 2])],
+)
+def test_three_to_six_cards_fill_their_rows(browser: Browser, served: dict[str, str], count: int, wide: list[int], medium: list[int]) -> None:
+    page = open_page(browser, served["gtk-app"])
+    page.locator(".grid.cards > ul").evaluate(
+        """(list, count) => {
+          const card = list.children[0];
+          list.replaceChildren(...Array.from({ length: count }, () => card.cloneNode(true)));
+        }""",
+        count,
+    )
+    for width, rows in ((1440, wide), (768, medium), (390, [1] * count)):
+        page.set_viewport_size({"width": width, "height": 900})
+        boxes = page.locator(".grid.cards > ul > li").evaluate_all(
+            "(els) => els.map((el) => { const b = el.getBoundingClientRect(); return [Math.round(b.top), b.left, b.right]; })"
+        )
+        grid = page.locator(".grid.cards").bounding_box()
+        assert grid is not None
+        tops = [top for top, _, _ in boxes]
+        assert [tops.count(top) for top in sorted(set(tops))] == rows, (width, boxes)
+        # every row starts and ends with the grid: no gap where a card is missing
+        for top in set(tops):
+            row = [box for box in boxes if box[0] == top]
+            assert abs(row[0][1] - grid["x"]) <= 1 and abs(row[-1][2] - grid["x"] - grid["width"]) <= 1, (width, row)
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_gallery_screens_share_one_frame_and_show_one_scheme(browser: Browser, served: dict[str, str], scheme: str) -> None:
+    page = open_page(browser, served["gtk-app"], color_scheme=scheme, viewport={"width": 1440, "height": 900})
+    images = page.locator(".rdt-gallery img:visible")
+    # the theme's script makes the addresses absolute
+    assert images.evaluate_all("(els) => els.map((el) => el.src.split('/').pop())") == [
+        f"{shot}-{scheme}.svg" for shot in ("search", "shortcuts", "narrow")
+    ]
+    sizes = images.evaluate_all("(els) => els.map((el) => [Math.round(el.clientWidth), Math.round(el.clientHeight)].join())")
+    assert len(set(sizes)) == 1, sizes
+    # a 16:9 screenshot fits whole, and a crop never takes the start of a line
+    width, height = map(int, sizes[0].split(","))
+    assert abs(width / height - 16 / 9) < 0.02
+    assert images.first.evaluate("(el) => getComputedStyle(el).objectPosition") == "0% 0%"
+    assert page.locator(".rdt-gallery .glightbox:visible").count() == 3
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_a_gallery_without_the_lightbox_hides_the_theme_marked_scheme(browser: Browser, served: dict[str, str], scheme: str) -> None:
+    # An older site: no glightbox plugin, and the theme's #only-light and #only-dark instead of the classes.
+    page = open_page(browser, served["gtk-app"], color_scheme=scheme)
+    page.locator(".rdt-gallery img").evaluate_all(
+        """(els) => els.forEach((el) => {
+          const name = el.classList.contains('only-light') ? 'only-light' : 'only-dark';
+          el.classList.remove(name);
+          el.setAttribute('src', el.getAttribute('src') + '#' + name);
+          el.closest('a').replaceWith(el);
+        })"""
+    )
+    shown = page.locator(".rdt-gallery img:visible").evaluate_all("(els) => els.map((el) => el.src.split('#').pop())")
+    assert shown == [f"only-{scheme}"] * 3
+
+
+def test_the_line_length_is_for_text_only(browser: Browser, served: dict[str, str]) -> None:
+    page = open_page(browser, served["library"], viewport={"width": 1440, "height": 900})
+    widths = page.evaluate(
+        """() => {
+          const home = document.querySelector('.rdt-home');
+          const add = (html) => { home.insertAdjacentHTML('beforeend', html); return home.lastElementChild.getBoundingClientRect().width; };
+          return {
+            home: home.getBoundingClientRect().width,
+            text: add('<p>' + 'word '.repeat(80) + '</p>'),
+            image: add('<p><img alt="" width="1000" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p>'),
+            centred: add('<p align="center">badges</p>'),
+          };
+        }"""
+    )
+    assert widths["text"] < widths["home"] * 0.75, widths
+    assert widths["image"] == widths["centred"] == widths["home"], widths
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)

@@ -10,17 +10,38 @@ home:
     - { text: GitHub, link: https://github.com/example/ferrule }
 ---
 
-<div class="rdt-showcase" markdown>
+## Preview, apply, undo
 
-```console
-$ ferrule 's/IMG_(\d+)/holiday-$1/' photos/
-photos/IMG_0001.jpg  ->  photos/holiday-0001.jpg
-photos/IMG_0002.jpg  ->  photos/holiday-0002.jpg
-2 files to rename. Apply? [y/N] y
-Renamed 2 files.
-```
+1. **Preview.** Every run prints the full plan first. Nothing has moved yet.
 
-</div>
+    ```console
+    $ ferrule 's/IMG_(\d+)/holiday-$1/' photos/
+    photos/IMG_0001.jpg  ->  photos/holiday-0001.jpg
+    photos/IMG_0002.jpg  ->  photos/holiday-0002.jpg
+    2 files to rename. Apply? [y/N]
+    ```
+
+2. **Apply.** Answer `y`. The run writes a journal next to the files.
+
+    ```console
+    2 files to rename. Apply? [y/N] y
+    Renamed 2 files.
+    ```
+
+3. **Undo.** Changed your mind? The journal puts every name back.
+
+    ```console
+    $ ferrule undo photos/
+    Restored 2 names.
+    ```
+
+## What it does not do
+
+- It renames files; it never moves them to another directory.
+- `undo` covers the last run in a directory, not the ones before it.
+- Two files that would get the same name stop the run before anything is renamed.
+
+## Install
 
 <div class="rdt-install" markdown>
 
@@ -41,35 +62,5 @@ Renamed 2 files.
     ```sh
     curl -fsSLO https://github.com/example/ferrule/releases/latest/download/ferrule-x86_64-linux.tar.gz
     ```
-
-</div>
-
-## Features
-
-<div class="grid cards" markdown>
-
-- :lucide-eye:{ .lg }
-
-    **Preview first**
-
-    Every run prints the full rename plan and waits for your answer, so nothing moves before you have read it.
-
-- :lucide-undo-2:{ .lg }
-
-    **Undo the last run**
-
-    Each applied run writes a journal next to the files, and `ferrule undo` puts every name back.
-
-- :lucide-shield-check:{ .lg }
-
-    **No collisions**
-
-    Two files that would end up with the same name stop the run before anything is renamed.
-
-- :lucide-zap:{ .lg }
-
-    **Fast on big trees**
-
-    Directories are walked in parallel, so a hundred thousand files take seconds rather than minutes.
 
 </div>

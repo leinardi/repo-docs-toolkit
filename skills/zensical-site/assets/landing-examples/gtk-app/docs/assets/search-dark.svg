@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Driftwood search results">
+  <rect x="0" y="0" width="800" height="500" rx="12" fill="#242424"/>
+  <rect x="120" y="40" width="560" height="44" rx="10" fill="#5e5e5e" opacity="0.5"/>
+  <rect x="140" y="56" width="120" height="12" rx="4" fill="#ffffff"/>
+  <rect x="120" y="110" width="560" height="64" rx="8" fill="#78aeed" opacity="0.25"/>
+  <rect x="140" y="126" width="220" height="14" rx="4" fill="#ffffff"/>
+  <rect x="140" y="150" width="420" height="10" rx="4" fill="#5e5e5e"/>
+  <rect x="140" y="206" width="180" height="14" rx="4" fill="#ffffff"/>
+  <rect x="140" y="230" width="460" height="10" rx="4" fill="#5e5e5e"/>
+  <rect x="140" y="286" width="240" height="14" rx="4" fill="#ffffff"/>
+  <rect x="140" y="310" width="380" height="10" rx="4" fill="#5e5e5e"/>
+  <rect x="140" y="366" width="160" height="14" rx="4" fill="#ffffff"/>
+  <rect x="140" y="390" width="440" height="10" rx="4" fill="#5e5e5e"/>
+</svg>
