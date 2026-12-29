@@ -45,12 +45,16 @@ python3 -I <skill-dir>/scripts/docstool.py contrast '#0f766e' --slate '#5eead4'
 
 ## The landing page
 
-The landing page is configured, never edited. The skill copies `home.html` and `home.css` as
-shipped, writes `docs/index.md` from one of three examples (a CLI, a GTK app, a library) and sets
-one brand colour in `brand.css`. The header, search, tabs and palette toggle stay Zensical's own.
-The page needs no JavaScript: the install tabs fall back to stacked blocks. This site's own home
-page is built that way; its front matter is described in
-[Landing page front matter](../reference/front-matter.md).
+The landing page starts with a short brief: who the project is for, what they would doubt, what is
+unusual about it and the best real proof, each with its source in the project or from you. The
+brief decides which sections the page has and in which order, normally three to five, with the
+proof on the first screen. You approve it before the page is written.
+
+The template is configured, never edited. The skill copies `home.html` and `home.css` as shipped,
+writes `docs/index.md` from the brief and sets one brand colour in `brand.css`. The header, search,
+tabs and palette toggle stay Zensical's own. The page needs no JavaScript: the install tabs fall
+back to stacked blocks. This site's own home page is built that way; its front matter is described
+in [Landing page front matter](../reference/front-matter.md).
 
 The skill leaves the final look to you. Its screenshot script,
 `skills/zensical-site/scripts/screenshots.py` (Playwright, run through `uv`), serves the built
