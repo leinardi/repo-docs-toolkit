@@ -560,3 +560,31 @@ def test_a_record_does_not_document_a_variable_or_hide_a_removal(tmp_path: Path)
     assert "removed-still-documented" not in {f["check"] for f in report["findings"]}
     _, included = docstool_json(repo, "drift", "--base", "HEAD~1", "--include-records")
     assert "removed-still-documented" in {f["check"] for f in included["findings"]}
+
+
+def languages(report: dict[str, Any]) -> dict[str, Any]:
+    return next(r for r in report["coverage"] if r["input"] == "languages")
+
+
+def test_a_project_in_a_language_drift_cannot_read_is_not_complete(tmp_path: Path) -> None:
+    repo = env_repo(tmp_path, {"src/App.java": 'class App { String t = System.getenv("TOKEN"); }\n'}, doc="Run `app --nope`.\n")
+    code, report = docstool_json(repo, "drift")
+    assert code == 3
+    assert languages(report)["state"] == "partial"
+    assert "Java: 1" in languages(report)["reason"]
+    assert docstool_code(repo, "drift", "--allow-partial") == 0
+
+
+def test_a_few_unread_files_are_named_but_do_not_fail_the_run(tmp_path: Path) -> None:
+    rust = {f"src/{name}.rs": "fn run() {}\n" for name in ("a", "b")}
+    repo = env_repo(tmp_path, {**rust, "src/shim.c": "int x;\n"}, doc="Nothing.\n")
+    code, report = docstool_json(repo, "drift")
+    assert code == 0
+    assert languages(report)["state"] == "partial"
+    assert "C: 1" in languages(report)["reason"]
+
+
+def test_vendored_and_test_sources_do_not_count_as_unread(tmp_path: Path) -> None:
+    files = {"src/a.rs": "fn run() {}\n", "vendor/z/z.c": "int x;\n", "tests/T.java": "class T {}\n"}
+    _, report = docstool_json(env_repo(tmp_path, files, doc="Nothing.\n"), "drift")
+    assert languages(report)["state"] == "complete"

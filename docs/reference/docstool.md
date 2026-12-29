@@ -157,6 +157,12 @@ The file format is in [The plan format](plan-format.md).
 
 Find commands, flags, env vars and paths the docs name that the code no longer has.
 
+It finds the program's flags and environment variables in Rust, Go, Python, JavaScript and TypeScript
+sources. It also reads Makefiles, `package.json` scripts, just recipes, shell scripts, Dockerfiles,
+Compose files and `.env` samples. The `languages` coverage row names the source files in other
+languages: check their flags and variables by hand, and take a variable reported as unread as a lead.
+When they are at least half of the source files, the run is incomplete and exits 3.
+
 | Option | Values | Default | What it does |
 | --- | --- | --- | --- |
 | `--scope` | `all`, `docs`, `repo` | `all` | which Markdown files to read |
