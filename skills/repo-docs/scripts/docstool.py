@@ -4249,6 +4249,8 @@ UNREAD_LANG_OF = {
     ".ex": "Elixir",
     ".fs": "F#",
     ".groovy": "Groovy",
+    ".h": "C or C++ header",
+    ".hpp": "C++",
     ".hs": "Haskell",
     ".java": "Java",
     ".jl": "Julia",
@@ -4261,11 +4263,14 @@ UNREAD_LANG_OF = {
     ".php": "PHP",
     ".pl": "Perl",
     ".pm": "Perl",
+    ".ps1": "PowerShell",
     ".rb": "Ruby",
     ".scala": "Scala",
+    ".svelte": "Svelte",
     ".swift": "Swift",
     ".vala": "Vala",
     ".vb": "Visual Basic",
+    ".vue": "Vue",
     ".zig": "Zig",
 }
 VENDORED_DIRS = frozenset({"vendor", "node_modules", "third_party"})

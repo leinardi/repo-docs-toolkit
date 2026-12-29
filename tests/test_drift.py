@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import DOCSTOOL, docstool_code, docstool_json, git, make_repo
+from conftest import DOCSTOOL, docstool_code, docstool_json, git, load_module, make_repo
 
 
 def found(report: dict[str, Any]) -> set[tuple[str, str, int]]:
@@ -588,3 +588,18 @@ def test_vendored_and_test_sources_do_not_count_as_unread(tmp_path: Path) -> Non
     files = {"src/a.rs": "fn run() {}\n", "vendor/z/z.c": "int x;\n", "tests/T.java": "class T {}\n"}
     _, report = docstool_json(env_repo(tmp_path, files, doc="Nothing.\n"), "drift")
     assert languages(report)["state"] == "complete"
+
+
+@pytest.mark.parametrize(("name", "language"), [("run.ps1", "PowerShell"), ("App.vue", "Vue"), ("App.svelte", "Svelte"), ("lib.hpp", "C++")])
+def test_scripts_components_and_headers_are_sources_too(tmp_path: Path, name: str, language: str) -> None:
+    code, report = docstool_json(env_repo(tmp_path, {f"src/{name}": "x\n"}, doc="Nothing.\n"), "drift")
+    assert code == 3
+    assert f"{language}: 1" in languages(report)["reason"]
+
+
+def test_every_code_extension_is_read_or_named_as_unread() -> None:
+    module = load_module("docstool_languages", DOCSTOOL)
+    # Shell, build scripts, and files with no place for a flag or a variable.
+    others = {".sh", ".bash", ".zsh", ".fish", ".kts", ".blp", ".ui", ".css", ".scss"}
+    assert module.CODE_EXTENSIONS - others <= module.LANG_OF.keys() | module.UNREAD_LANG_OF.keys()
+    assert not module.LANG_OF.keys() & module.UNREAD_LANG_OF.keys()
