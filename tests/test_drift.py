@@ -603,3 +603,10 @@ def test_every_code_extension_is_read_or_named_as_unread() -> None:
     others = {".sh", ".bash", ".zsh", ".fish", ".kts", ".blp", ".ui", ".css", ".scss"}
     assert module.CODE_EXTENSIONS - others <= module.LANG_OF.keys() | module.UNREAD_LANG_OF.keys()
     assert not module.LANG_OF.keys() & module.UNREAD_LANG_OF.keys()
+
+
+def test_a_folder_written_with_a_slash_exists(tmp_path: Path) -> None:
+    doc = "The campaign (`scripts/campaign/`) and `scripts/gone/`.\n"
+    repo = env_repo(tmp_path, {"scripts/campaign/run.sh": "true\n"}, doc=doc)
+    _, report = docstool_json(repo, "drift")
+    assert [f["message"].split(":")[0] for f in report["findings"] if f["check"] == "path-missing"] == ["scripts/gone/"]

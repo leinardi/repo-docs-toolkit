@@ -5510,7 +5510,7 @@ def _check_command(
     if program in ("bash", "sh", "zsh", "python", "python3") and rest and not rest[0].startswith("-"):
         program, rest = rest[0], rest[1:]
     if program.startswith("./") or re.match(r"^(?:scripts|bin|tools|hack|ci)/[\w./-]+$", program):
-        target = _strip_dot_slash(program)
+        target = _strip_dot_slash(program).rstrip("/")  # a folder is often written with a slash at its end
         if not _placeholder(target) and not repo.exists(target) and not repo.exists(normalize_path(base_dir, target) or ""):
             parent = str(PurePosixPath(target).parent)
             if parent == "." or repo.exists(parent):
