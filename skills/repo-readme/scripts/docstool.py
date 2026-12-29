@@ -3408,6 +3408,9 @@ PICTURE_RE = re.compile(r"<picture\b.*?</picture>", re.IGNORECASE | re.DOTALL)
 ALT_RE = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 CARD_TITLE_RE = re.compile(r"^[ \t]*[-*+][ \t]+(?::[\w-]+:(?:\{[^}]*\})?[ \t]*)?(?:\*\*|__)(.+?)(?:\*\*|__)")
 FEATURE_BULLET_RE = re.compile(r"^[ \t]*[-*+][ \t]+(?:\S+[ \t]+)?(?:\*\*|__)(.+?)(?:\*\*|__)")
+# A heading that names the install command, and the wider set a README may use for it.
+INSTALL_HEADING_RE = re.compile(r"\W*install(ation|ing)?\b")
+START_HEADING_RE = re.compile(r"(?<!un)install|get(ting)? started|quick ?start")
 README_LINE_BUDGET = (50, 150)
 MAX_BADGES = 4
 
@@ -3420,6 +3423,19 @@ def _strip_inline(text: str) -> str:
     text = TAG_RE.sub("", text)
     text = re.sub(r"(\*\*|__|\*|_|`)", "", text)
     return " ".join(text.split()).strip().rstrip(".")
+
+
+def _heading_block(doc: MarkdownDoc, last_line: int, pattern: re.Pattern[str]) -> str | None:
+    """The first code block under a level-2 heading that matches, from the first heading that has one."""
+    sections = [h for h in doc.headings if h.level == 2]
+    for position, heading in enumerate(sections):
+        if not pattern.match(heading.text.casefold()):
+            continue
+        end = sections[position + 1].line if position + 1 < len(sections) else last_line + 1
+        block = next((b.text.strip() for b in doc.blocks if b.type == "code" and heading.line < b.line < end), None)
+        if block:
+            return block
+    return None
 
 
 def readme_facts(doc: MarkdownDoc, text: str) -> dict[str, Any]:
@@ -3443,13 +3459,18 @@ def readme_facts(doc: MarkdownDoc, text: str) -> dict[str, Any]:
                 match = FEATURE_BULLET_RE.match(line)
                 if match:
                     features.append(_strip_inline(match.group(1)).rstrip(":"))
-        if install is None and re.search(r"install|get(ting)? started|quick ?start", name):
+        if install is None and START_HEADING_RE.search(name):
             install = next((b.text.strip() for b in doc.blocks if b.type == "code" and heading.line < b.line < end), None)
+    # an install heading wins over an earlier "Quick start"
+    install = _heading_block(doc, len(body), INSTALL_HEADING_RE) or install
     return {"tagline": tagline, "features": features, "install": install}
 
 
 def home_facts(doc: MarkdownDoc) -> dict[str, Any]:
     """Tagline, feature card titles and first install block of a homepage built on home.html.
+
+    The install block is the first code block inside rdt-install, or without that wrapper the first one
+    under an install heading. A "Get started" block is not taken for it: it often holds another command.
 
     A card is a bullet at the grid's own indentation; nested bullets belong to a card's body. Its
     title is the bold text on the bullet line (`- **Title**`) or, after an icon on the bullet
@@ -3461,6 +3482,7 @@ def home_facts(doc: MarkdownDoc) -> dict[str, Any]:
     install = None
     untitled = 0
     region: str | None = None
+    wrapped = False
     depth = 0
     start = 0
     card_indent: int | None = None
@@ -3472,7 +3494,7 @@ def home_facts(doc: MarkdownDoc) -> dict[str, Any]:
             if "cards" in classes:
                 region, depth, start, card_indent = "cards", 0, number, None
             elif "rdt-install" in classes:
-                region, depth, start = "install", 0, number
+                region, depth, start, wrapped = "install", 0, number, True
         if region is not None:
             depth += len(re.findall(r"<div\b", line)) - len(re.findall(r"</div>", line))
             if region == "cards":
@@ -3500,6 +3522,8 @@ def home_facts(doc: MarkdownDoc) -> dict[str, Any]:
                 if region == "install" and install is None:
                     install = next((b.text.strip() for b in doc.blocks if b.type == "code" and start < b.line < number), None)
                 region = None
+    if not wrapped:
+        install = _heading_block(doc, len(doc.lines), INSTALL_HEADING_RE)
     return {"tagline": tagline, "features": features, "install": install, "untitled_cards": untitled}
 
 
@@ -3703,7 +3727,18 @@ def cmd_readme(args: argparse.Namespace, report: Report) -> list[str]:
             report.coverage.append(CoverageRow("home", "partial", f"{home_rel}: {untitled} feature cards with no recognised title"))
             report.data["home"] = home
             return [*required, "home"]
-        report.coverage.append(CoverageRow("home", "complete", home_rel))
+        note = "" if home["features"] else "; no feature cards, so the README's features are not compared"
+        cards = {f.casefold() for f in home["features"]}
+        without_card = [f for f in facts["features"] if cards and f.casefold() not in cards]
+        if without_card:
+            # not a fault: the homepage may show the capability in a section of its own
+            note = f"; README features without a card: {', '.join(map(repr, without_card))}"
+        report.coverage.append(CoverageRow("home", "complete", home_rel + note))
+        missing = [path for path, side in ((rel, facts), (home_rel, home)) if not side["install"]]
+        if missing:
+            # nothing to compare the install commands with: silence would look clean
+            reason = f"{' and '.join(missing)}: no install block found, so the install commands are not compared"
+            report.coverage.append(CoverageRow("home-install", "partial", reason))
         report.data["home"] = home
         required.append("home")
         _readme_drift(report, rel, home_rel, facts, home)
@@ -3724,16 +3759,15 @@ def _readme_drift(report: Report, rel: str, home_rel: str, readme: dict[str, Any
                 "the homepage front matter is canonical; copy its tagline verbatim",
             )
         )
-    ours, theirs = {f.casefold() for f in readme["features"]}, {f.casefold() for f in home["features"]}
+    ours = {f.casefold() for f in readme["features"]}
     for title in home["features"]:
         if title.casefold() not in ours:
             report.add(Finding("readme-drift", "P2", "verified", rel, 1, f"homepage feature {title!r} is not in the README's features", [home_rel]))
-    for title in readme["features"]:
-        if title.casefold() not in theirs and home["features"]:
-            report.add(Finding("readme-drift", "P2", "verified", home_rel, 1, f"README feature {title!r} is not a homepage card", [rel]))
     if home["install"] and readme["install"] and home["install"] != readme["install"]:
         report.add(
-            Finding("readme-drift", "P2", "verified", rel, 1, "the README's install block differs from the homepage's", [f"{home_rel}: rdt-install"])
+            Finding(
+                "readme-drift", "P2", "verified", rel, 1, "the README's install block differs from the homepage's", [f"{home_rel}: install block"]
+            )
         )
 
 

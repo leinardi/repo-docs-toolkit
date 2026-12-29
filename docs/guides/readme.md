@@ -23,8 +23,9 @@ anything it would remove into the docs before removing it. The result follows a 
 - no invented logo, claim, badge or support channel.
 
 `docstool readme` checks these rules. With `--home docs/index.md` it also checks that the
-README's tagline, feature titles and first install block match the site's home page, so the two
-front pages never drift apart.
+README's tagline and first install block match the site's home page and that every feature card is in
+the README's list, so the two front pages never drift apart. What it could not compare, such as a
+home page without an install block, is named in the report.
 
 ## Community files
 

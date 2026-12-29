@@ -135,5 +135,5 @@ Changes from the command-line skeleton:
 | `<docs-url>` | `site_url` in `zensical.toml` or `mkdocs.yml`, or the repository homepage field; no site: the docs index in the repository (`docs/README.md`, `docs/index.md`) as a relative link, and no docs badge |
 | `<app-id>` | The metainfo or Flatpak manifest id |
 | Install and usage commands | The Makefile, manifest, the code, `--help` when safe to run; the project's install docs only as a lead, each command confirmed in the code first |
-| Features | The homepage's feature cards; otherwise capabilities the code has, each traceable to it |
+| Features | The homepage's feature cards, when it has them; otherwise capabilities the code has, each traceable to it |
 | `<licence name>` | The LICENSE file's text, or the manifest's licence field |
