@@ -79,6 +79,8 @@ current directory.
    the site generator (always with `--strict`) and any project hooks, so ask before the first one
    in a repository (G11). Building the project or running its tests also runs its code: ask first,
    unless the user asked for it, and keep build output and caches in `<scratch>`.
+   Never commit, push or open a pull request unless the user asked for that step: leave the changes
+   in the work tree and say what changed.
 7. **Report coverage honestly.** Say what you checked, with the command that checked it, and
    what you did not check. A sample is never presented as the whole.
 

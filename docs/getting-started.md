@@ -124,5 +124,6 @@ Audit the docs in this repository against the code.
 ```
 
 The repo-docs skill starts with `docstool inventory` and `docstool check`, then reports each
-finding with the doc line and the source line behind it. It changes nothing until you ask it to.
+finding with the doc line and the source line behind it. It changes nothing until you ask it to, and
+the skills leave commits, pushes and pull requests to you unless you ask for them.
 The [guides](guides/write-and-audit.md) cover the other tasks.

@@ -65,7 +65,9 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
    command are the homepage's, verbatim, and every homepage card is one of the README's features.
 8. **Nothing is lost.** Content removed from a README lands in the docs first (R4).
 9. **No side effects without agreement.** Read-only commands only; running the project to capture
-   usage output, or any `gh` call that writes, needs the user's agreement.
+   usage output, or any `gh` call that writes, needs the user's agreement. Never commit, push or
+   open a pull request unless the user asked for that step: leave the changes in the work tree and
+   say what changed.
 
 ## Steps
 

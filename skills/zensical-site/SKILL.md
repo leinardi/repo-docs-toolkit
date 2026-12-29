@@ -74,7 +74,8 @@ result they qualify is "partially verified", whatever the exit code.
 7. **No side effects without agreement.** `site-build` runs the generator and any project hooks;
    writing a lock resolves from PyPI. Ask before the first of each in a repository. Build output
    goes to `<scratch>`; never run `zensical build` by hand in the repository, which writes
-   `site/` there.
+   `site/` there. Never commit, push or open a pull request unless the user asked for that step:
+   leave the changes in the work tree and say what changed.
 8. **Switch only after a side-by-side check.** The old generator and deployment stay until the
    Zensical build passes the URL baseline and the user agrees.
 
