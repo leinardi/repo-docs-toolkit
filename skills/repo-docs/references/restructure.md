@@ -261,12 +261,13 @@ report with the owner's decision.
 
 ### After the run
 
-Commit the result: the moved and rewritten pages, the redirects, the site config. The files in
+The result is ready to commit: the moved and rewritten pages, the redirects, the site config. Commit
+it only when the user asked for commits; otherwise tell them that it is ready. The files in
 `docs/internal/restructure/` are not reused: the approval is bound to one base commit and to the
 bytes of every source, so the next commit that touches them makes the plan stale, and no later
 command reads them. Keeping the docs current afterwards needs no saved state (maintain mode,
 `drift --base`). What they still are is the record of what the owner approved and reviewed, so
-ask the owner what to keep (rule 3, G5). By default, commit `report.md`, `plan.toml`,
+ask the owner what to keep (rule 3, G5). By default, the commit includes `report.md`, `plan.toml`,
 `mappings.toml` and `review-receipts.json`; the machine baselines (`blocks.json`, `urls.json`,
 `apply-log.json`) only served the run, and the owner may drop them. Remove nothing without that
 answer.
@@ -306,7 +307,7 @@ the old baseline never recorded. Apply the same plan again on the new upstream i
    `urls.json` describes the old upstream, and rebase does not touch it.
 7. The approval is now stale: approve again (G9), then apply and verify as in Stages 5 and 6, and
    commit the result on the pull request branch (from a detached HEAD, `git switch -C <branch>`
-   first).
+   first) if the user asked for commits.
    Mappings carried over keep their receipts while their blocks and destinations still match; the
    others show up as `receipt-invalid` or `mapping-unreviewed` and are reviewed again.
 
