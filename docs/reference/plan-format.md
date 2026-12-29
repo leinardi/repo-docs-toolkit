@@ -98,11 +98,11 @@ reason = "the owner renamed this section"
 still unaccounted for, and one per block found out of its section or out of its order. It writes no
 file, and an entry left with an empty `to` or `reason` cannot be approved.
 
-`docstool plan approve --mappings` prints each mapping's text for you to review and writes a
-receipt for it to the file `[meta] receipts` names. Changing the mapping, its baseline blocks or its
-destination afterwards invalidates the receipt. Each receipt names the plan and the block baseline
-it was reviewed for, and `approve --mappings` never overwrites receipts of another plan. A plan
-must have a `.toml` extension.
+`docstool plan approve --mappings --by <you>` prints each mapping's text for you to review and
+writes a receipt for it to the file `[meta] receipts` names. Changing the mapping, its baseline
+blocks or its destination afterwards invalidates the receipt. Each receipt names the plan and the
+block baseline it was reviewed for, and `approve --mappings` never overwrites receipts of another
+plan. A plan must have a `.toml` extension.
 
 A `[[github_loss]]` entry accepts a GitHub URL that a restructure of a repository with no site loses
 on purpose. `page = true` accepts a path that no longer exists; for a page that still exists,

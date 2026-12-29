@@ -8,7 +8,19 @@ Zensical site", "rewrite the README".
 
 - Python 3.11 or newer, for docstool. It uses only the standard library.
 - git: docstool reads the history with read-only commands.
-- Zensical, only for building a site. The skills pin and test Zensical 0.1.7.
+- For a site only: [uv](https://docs.astral.sh/uv/). It installs the pinned Zensical 0.1.7 from the
+  project's lock file.
+
+## What it costs
+
+The toolkit is free and open source. Your agent does the work, so it uses your agent's plan or API
+credits. A large docs folder takes more than a single page.
+
+In Claude Code, this command estimates the tokens the skills themselves add:
+
+```sh
+claude plugin details repo-docs-toolkit@repo-docs-toolkit
+```
 
 ## Claude Code
 
@@ -31,8 +43,8 @@ claude plugin install repo-docs-toolkit@repo-docs-toolkit
 
 Add `--scope project` to the install to enable the plugin in the repository's
 `.claude/settings.json`; each collaborator still runs the install once in their clone. Claude
-Code does not update plugins from third-party marketplaces on its own; run
-`claude plugin update repo-docs-toolkit@repo-docs-toolkit` to get a new release.
+Code does not update plugins from third-party marketplaces on its own: see
+[Update or remove](#update-or-remove).
 
 ## npx skills
 
@@ -90,6 +102,18 @@ are from OpenCode's current documentation; an older OpenCode release may not hav
 Each skill is a self-contained directory: a `SKILL.md`, its references and assets, and its own
 copy of docstool. Copy `skills/repo-docs`, `skills/zensical-site` and `skills/repo-readme` from
 the repository into the directory your agent loads skills from.
+
+## Update or remove
+
+| Installed with | Update | Remove |
+| --- | --- | --- |
+| Claude Code | `claude plugin update repo-docs-toolkit@repo-docs-toolkit`, then restart Claude Code | `claude plugin uninstall repo-docs-toolkit@repo-docs-toolkit` |
+| npx skills | `npx skills update` | `npx skills remove` |
+
+If you installed the plugin for one repository, add its scope to the uninstall command:
+`--scope project` for everyone working on it, `--scope local` for you in that repository only.
+
+Your docs and your site stay as they are: the site builds with uv and Zensical, without the toolkit.
 
 ## First run
 

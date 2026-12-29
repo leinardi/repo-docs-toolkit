@@ -32,6 +32,15 @@ then audits `mkdocs.yml` for what Zensical ignores or does differently: hooks, u
 output against the recorded URLs, so a moved page gets a redirect instead of a 404. When MkDocs
 cannot be installed, the report says the URL preservation was only partly verified.
 
+## Migrating from another generator
+
+The skill can also move a site from Sphinx, Docusaurus, Jekyll, Hugo or VitePress, but this is a
+bigger job. Plain Markdown pages and images carry over. MDX components, shortcodes, Liquid tags and
+reStructuredText have to be converted.
+
+The skill lists what needs converting before you decide. It cannot build the old site with docstool,
+so the report says that the old URLs were only partly verified.
+
 ## Checks after every change
 
 A strict build is not enough: it does not catch an unsupported plugin, a raw HTML image with no

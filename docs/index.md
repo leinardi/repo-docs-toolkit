@@ -3,7 +3,7 @@ title: Home
 template: home.html
 hide: [navigation, toc]
 home:
-  text: Agent skills for repository docs
+  text: Docs, website and README, done by your agent
   tagline: Repository docs that stay true to the code.
   actions:
     - { text: Get started, link: getting-started/, primary: true }
@@ -12,20 +12,14 @@ home:
 
 <div class="rdt-showcase" markdown>
 
-```console
-$ python3 -I docstool.py drift --max 3
-docstool drift: 5 findings (P1: 2, P2: 1, P3: 2); coverage complete
-...
-Findings:
-  F1 [P1][verified] flag-unknown docs/usage.md:5: svc --port: the code defines no such flag
-      fix: update the doc to the current flag name
-  F2 [P1][verified] make-target-missing docs/usage.md:7: make release: no such target in Makefile or the files it includes
-      fix: targets: build, lint
-  F3 [P2][likely] env-unknown docs/usage.md:13: SVC_TIMEOUT is documented but nothing in the repository reads it
-      evidence: dependencies were not scanned
-      fix: remove it from the docs, point at the code that reads it, or confirm that a dependency reads it
-  ... 2 more (raise --max or use --format json)
-```
+**Four requests, one real project: [Runhold](https://leinardi.github.io/runhold/)**
+
+| You ask | Runhold got |
+| --- | --- |
+| Audit the docs | 24 wrong claims found and corrected |
+| Clean up the docs folder | 22 files moved or archived, every paragraph accounted for |
+| Publish them as a site | A documentation site with its own homepage |
+| Rewrite the README | A short front page that matches the site |
 
 </div>
 
@@ -55,38 +49,52 @@ Findings:
 
 <!-- markdownlint-enable MD046 -->
 
-</div>
-
-## Features
-
-<div class="grid cards" markdown>
-
-- :lucide-file-check:{ .lg }
-
-    **Grounded in the code**
-
-    Every claim comes from the source, a command's help, the tests or you. Anything else is
-    marked for verification, never guessed.
-
-- :lucide-folder-tree:{ .lg }
-
-    **Restructures that lose nothing**
-
-    An approved plan, a transactional apply and a verify step that accounts for every block,
-    link, anchor and old URL.
-
-- :lucide-layout-template:{ .lg }
-
-    **Zensical sites with a landing page**
-
-    Configuration, migration from MkDocs, GitHub Pages and a developer landing page that keeps
-    the native header, search and palette.
-
-- :lucide-book-open-text:{ .lg }
-
-    **Lean READMEs**
-
-    A README of 50 to 150 lines that matches the homepage, plus the community files a
-    repository actually needs.
+Needs Python 3.11 or newer. Using another agent? See [Getting started](getting-started.md).
 
 </div>
+
+## Wrong claims, caught in the code
+
+Your agent checks what the docs say against the code. These three claims were in Runhold's docs:
+
+| The docs said | The code said |
+| --- | --- |
+| Set `auth.mode: oidc` to sign in with OIDC | There is no such mode |
+| Run `runhold prune plan node-1` | There is no `runhold` command |
+| The agent listens on port 8090 | The agent opens no port |
+
+What it cannot confirm, it marks for you to check. [See how an audit works](guides/write-and-audit.md).
+
+## Clean up without losing a paragraph
+
+1. **You approve the plan.** It lists every move, and no file moves before you say yes.
+2. **It applies as one change.** Links are rewritten, and the planned references in code and CI are
+   updated. If a step fails, everything goes back.
+3. **Every block is accounted for.** Each paragraph, list item, table row and code block is still
+   there, or you signed off its change.
+
+[See a restructure step by step](guides/restructure.md)
+
+## A website and a README that belong together
+
+Start from plain Markdown or move over from MkDocs. You get search, light and dark mode, a GitHub Pages
+workflow and a homepage built around your project.
+
+<div class="rdt-gallery" markdown>
+
+![Runhold's homepage: its name and tagline beside a screenshot of the
+dashboard](assets/runhold-light.png){ .only-light }
+![Runhold's homepage: its name and tagline beside a screenshot of the dashboard, dark
+theme](assets/runhold-dark.png){ .only-dark }
+[Runhold](https://leinardi.github.io/runhold/) opens with its dashboard.
+
+![BitGauge's homepage: its name and tagline beside a table of measured
+speeds](assets/bitgauge-light.png){ .only-light }
+![BitGauge's homepage: its name and tagline beside a table of measured speeds, dark
+theme](assets/bitgauge-dark.png){ .only-dark }
+[BitGauge](https://leinardi.github.io/bitgauge/) opens with its accuracy.
+
+</div>
+
+The README gets the same tagline and install command, and a check tells you when the two drift apart.
+[See the README guide](guides/readme.md).
