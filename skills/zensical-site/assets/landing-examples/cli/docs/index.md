@@ -35,13 +35,13 @@ home:
     Restored 2 names.
     ```
 
-## What it does not do
+## Hard to get wrong
 
-- It renames files; it never moves them to another directory.
-- `undo` covers the last run in a directory, not the ones before it.
 - Two files that would get the same name stop the run before anything is renamed.
+- Only names change. Your files stay in the directories they are in.
+- `undo` reverses the last run in a directory, so check a run before you start the next one.
 
-## Install
+## Get ferrule
 
 <div class="rdt-install" markdown>
 

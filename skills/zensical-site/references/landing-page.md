@@ -65,7 +65,8 @@ Then list the sections (Step 2) in order, and next to each the answer it comes f
 
 <Below the table: the content of a section that needs its own table or list, with sources>
 
-Left out: <a section the reader might expect, and why it is not needed>
+Left out: <a section the reader might expect, and why it is not needed; every caveat known about the
+proof or a claim that the page does not mention, and why that does not mislead>
 Open: <what only the user can answer>
 ```
 
@@ -73,6 +74,8 @@ Open: <what only the user can answer>
 - An existing homepage is a source of facts, not of structure: its sections earn their place again.
 - Proof that needs new work (a screenshot to retake, an output to capture) goes under "Open", with
   what the page uses until then.
+- When writing the page shows that an approved section, tagline or claim does not hold up, change the
+  brief and ask again; do not publish wording that the code contradicts because it was approved.
 - Show the brief to the user and wait for their approval before writing the page (gate Z7). When the
   site already has a homepage, say so in the brief: the approval then also covers replacing it. The
   brief stays in the conversation or in `<scratch>`; it is not committed.
@@ -91,7 +94,7 @@ has and in which order: the biggest doubt is settled first.
 | How it works | The doubt is about trust, safety or architecture | A short numbered list, or a diagram the project already has |
 | Comparison | Readers already know an alternative, and every cell has a source | A table |
 | Gallery | A visual product with three or more screens that show different things, or one screen that supports a section lower on the page | `<div class="rdt-gallery" markdown>`, one paragraph per screen |
-| Limits | A wrong assumption would cost the reader time, money or data | A short list: what it does not do, what it needs |
+| Limits | A wrong assumption would cost the reader time, money or data, and no other section can say it in passing | At most three lines: what it needs, what it does not do. The rest belongs in the docs |
 | Links by goal | Several kinds of reader need different pages next | A plain list, "To do X: page" |
 | Cards | Three to six independent capabilities that no other section shows | `<div class="grid cards" markdown>` |
 
@@ -141,28 +144,49 @@ facts gate applies):
   Each `link` is a page path relative to the site root (`getting-started/`) or a full URL.
 - **Showcase**: real output. A terminal session is copied from a real run, a screenshot is of
   the real app, a code example runs against the current API, a table holds at most three columns and
-  five rows of real values. Never draw a mock-up. Say on the page what the proof is when it is not a
-  live result: "demo data" for a screenshot of fixtures, "values the integration test requires" for
-  test expectations. Demo data shows the interface; it never proves accuracy or speed. Check
-  in the code that the product can reach the state a demo screen shows: fixtures can show an action
-  that the product refuses. Proof with a
-  known failure in it is shown with that failure. A long file (a
+  five rows of real values. Never draw a mock-up. Where the
+  proof comes from stays in the brief ("Sell it, truthfully" below). Check in the code that the
+  product can reach the state a demo screen shows: fixtures can show an action that the product
+  refuses. Demo numbers are never presented as a measurement. A long file (a
   service's compose file) is shown as an excerpt through a snippet section (below). When there
   is nothing short enough to show, drop the showcase and its wrapper.
 - **Install**: the commands from the project's own install docs, at most four tabs. A service
   pulls its compose file in with `--8<-- "compose.yaml"` instead of copying it.
-- **Comparison and limits**: each cell and each limit has a source, for the other tool too: its docs
-  at a stated version. No source, no row.
+- **Comparison and limits**: each cell and each limit has a source in the brief, for the other tool
+  too: its docs at a stated version. No source, no row.
 - **Cards**: three to six, 15 to 25 words each, each one a capability the code has. Icons are
   `:lucide-<name>:{ .lg }`. Use `grid cards` for capabilities only: docstool compares their titles
   with the README's features.
+
+### Sell it, truthfully
+
+The homepage persuades; the docs explain; the brief holds the evidence. A reader gives it a minute, so
+each line earns the next one.
+
+- **Lead with what the reader gets.** Headings state a benefit or a result ("Alerts that stay quiet
+  when nothing is wrong"), not a topic ("Alerting"), and the text speaks to "you". Implementation
+  appears only when it is the reason to believe the benefit.
+- **Keep it short.** One or two sentences introduce a section, and a list item is one line or two.
+  What needs more goes to the docs, behind one link.
+- **Keep the evidence off the page.** No test names, run counts, fixtures, commit or file references,
+  and no sentence about how a value was obtained. The brief has the source of every claim; the page
+  may have one link such as "See the full results".
+- **Word the claim so that it is true without a footnote.** When a claim needs a disclaimer, narrow
+  the claim, or use other proof. "Within 5 % of iperf3" is complete when it is the speeds that were
+  compared; a separate check that failed belongs on the page only if the page claims what it tested.
+- **Keep a caveat only when its absence would mislead**: the reader would decide otherwise, or lose
+  data, money or security. Say it once, plainly, where the decision is made ("Needs access to the
+  Docker socket"). Limits that belong to installing can stand beside the install block instead of in a
+  section of their own. A screenshot of the real interface with sample data needs no label.
+- **Never** invent, exaggerate, or hide something that passes the test above. List what you left off
+  the page in the brief under "Left out", so that the owner sees it.
 
 Keep the `<div ... markdown>` wrappers of Step 2: the layout works by their classes, and docstool finds
 the install command by `rdt-install`. A blank line after the opening tag and before the closing one
 is required.
 
-The heading of a section goes above its wrapper. Only a showcase beside the hero keeps its heading,
-its one sentence of context and its label ("demo data") inside the wrapper, as paragraphs around the
+The heading of a section goes above its wrapper. A showcase beside the hero is the exception: a
+heading and a sentence of context, when it needs them, go inside its wrapper, above or below the
 output. One screen lower on the page is a gallery of one: a showcase there would show it at its full
 height.
 

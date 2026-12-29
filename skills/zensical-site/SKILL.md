@@ -125,7 +125,8 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
    with its source.
 2. Choose three to five sections from it, in order, proof first; the user approves the brief (Z7).
 3. Copy `home.html`, `home.css` and `brand.css` as shipped.
-4. Write `docs/index.md` from the brief, every claim from the repository.
+4. Write `docs/index.md` from the brief: benefits first, short, every claim true without a footnote;
+   the evidence stays in the brief.
 5. Brand colour in `brand.css`; `contrast` passes for both schemes.
 6. Build, `check`, then `scripts/screenshots.py` and the manual review at three widths in both
    schemes.

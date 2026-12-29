@@ -41,13 +41,13 @@ for shape in read_shapes("parcels.geojson"):
 
 </div>
 
-## How it works
+## Memory stays flat, however big the file
 
 1. `read_shapes` parses the file as a stream and yields one shape.
 2. `Grid.clip` finds the tiles that the shape touches and cuts it along their edges.
 3. You use the parts, and the shape is freed before the next one is read.
 
-## When to use something else
+## Pick the right tool
 
 | You need | tessellate | Shapely |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ for shape in read_shapes("parcels.geojson"):
 | Buffers, unions and other operations | No | Yes |
 | No compiled code | Yes, pure Python | No, it uses GEOS |
 
-## Install
+## Add it to your project
 
 <div class="rdt-install" markdown>
 
