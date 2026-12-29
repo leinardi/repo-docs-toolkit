@@ -110,8 +110,10 @@ the repository into the directory your agent loads skills from.
 | Claude Code | `claude plugin update repo-docs-toolkit@repo-docs-toolkit`, then restart Claude Code | `claude plugin uninstall repo-docs-toolkit@repo-docs-toolkit` |
 | npx skills | `npx skills update` | `npx skills remove` |
 
-If you installed the plugin for one project, add `--scope project` to the uninstall command. Your
-docs and your site stay as they are: the site builds with uv and Zensical, without the toolkit.
+If you installed the plugin for one repository, add its scope to the uninstall command:
+`--scope project` for everyone working on it, `--scope local` for you in that repository only.
+
+Your docs and your site stay as they are: the site builds with uv and Zensical, without the toolkit.
 
 ## First run
 
