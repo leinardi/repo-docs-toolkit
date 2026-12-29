@@ -105,8 +105,8 @@ Read these parts of `data` before you change anything:
 
 | The user wants to | Mode | Read |
 | --- | --- | --- |
-| Write or extend a page, document a feature | Author | [page-types.md](references/page-types.md), [writing-rules.md](references/writing-rules.md) |
-| Know whether the docs are right; find drift or broken links | Audit | [audit.md](references/audit.md), [evidence.md](references/evidence.md) |
+| Write or extend a page, document a feature | Author | [page-types.md](references/page-types.md), [writing-rules.md](references/writing-rules.md), [reader-questions.md](references/reader-questions.md) |
+| Know whether the docs are right; find drift or broken links | Audit | [audit.md](references/audit.md), [evidence.md](references/evidence.md), [reader-questions.md](references/reader-questions.md) |
 | Update the docs after a change, a PR or a branch | Maintain | [maintain.md](references/maintain.md) |
 | Reorganise, consolidate, archive, decide what to publish | Restructure | [restructure.md](references/restructure.md), [publication-policy.md](references/publication-policy.md) |
 
@@ -118,20 +118,24 @@ them in that order and keep one report.
 1. Run `inventory`. Find where the content belongs: extend an existing page before adding one.
 2. Choose one page type from [page-types.md](references/page-types.md). Ask when the audience or
    scope is unclear (G1); a new category of content, such as a first user guide, is G8.
-3. Collect every fact from the four sources and note its `path:line`.
-4. Write in the house style, following [writing-rules.md](references/writing-rules.md).
-5. Run `docstool check --scope docs` and `docstool drift --scope docs --paths`, fix what they
+3. List the questions a new user would bring to this page
+   ([reader-questions.md](references/reader-questions.md)); the page answers them or says where the
+   answer is.
+4. Collect every fact from the four sources and note its `path:line`.
+5. Write in the house style, following [writing-rules.md](references/writing-rules.md).
+6. Run `docstool check --scope docs` and `docstool drift --scope docs --paths`, fix what they
    find in your text, then run the repository's own doc checks.
-6. Report the pages written, the source behind each fact, the remaining `TODO(verify)` markers
-   and the checks run.
+7. Report the pages written, the source behind each fact, the remaining `TODO(verify)` markers,
+   the reader questions still open with the place proposed for each, and the checks run.
 
 ### Audit
 
 Run `docstool check` and `docstool drift --scope docs --paths --leads` (plus `--scope repo` for
-the root files), confirm each lead by opening both sides, then check what no script can: claims, procedures, examples and completeness. Write the
-report in the shape of [assets/audit-report.md](assets/audit-report.md). An audit changes nothing
-unless the user asks for fixes, and then only `verified` findings are fixed. Details:
-[audit.md](references/audit.md).
+the root files), confirm each lead by opening both sides, then check what no script can: claims,
+procedures, examples, completeness, and the questions a new user would ask that no page answers
+([reader-questions.md](references/reader-questions.md)). Write the report in the shape of
+[assets/audit-report.md](assets/audit-report.md). An audit changes nothing unless the user asks for
+fixes, and then only `verified` findings are fixed. Details: [audit.md](references/audit.md).
 
 ### Maintain
 

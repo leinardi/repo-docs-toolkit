@@ -228,3 +228,23 @@ def test_the_command_check_accepts_prose_placeholders_and_options(markdown: str)
 def test_the_frontmatter_parser_reads_folded_descriptions() -> None:
     text = "---\nname: x\ndescription: >-\n  one\n  two\n---\n"
     assert frontmatter(text) == {"name": "x", "description": "one two"}
+
+
+def test_the_reader_questions_check_is_part_of_author_and_audit() -> None:
+    skill = SKILLS_DIR / "repo-docs"
+    body = (skill / "SKILL.md").read_text(encoding="utf-8")
+    author, audit = (body.split(f"### {mode}\n", 1)[1].split("\n### ", 1)[0] for mode in ("Author", "Audit"))
+    assert "reader-questions.md" in author
+    assert "reader-questions.md" in audit
+    assert "reader-questions.md" in (skill / "references" / "audit.md").read_text(encoding="utf-8")
+    report = (skill / "assets" / "audit-report.md").read_text(encoding="utf-8")
+    section = report.split("## Reader questions\n", 1)[1].split("\n## ", 1)[0]
+    header = next(line for line in section.splitlines() if line.startswith("|"))
+    assert [cell.strip() for cell in header.strip("|").split("|")] == [
+        "Question",
+        "Source",
+        "Status",
+        "Answered at",
+        "Who can answer",
+        "Proposed place",
+    ]
