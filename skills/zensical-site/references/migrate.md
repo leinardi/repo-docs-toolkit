@@ -107,7 +107,7 @@ python3 -I <skill-dir>/scripts/docstool.py check --root <repo> --built <scratch>
 Every old route must be a page or a redirect that ends at one, and every old anchor must exist on
 its destination or have an anchor redirect. A moved page gets a redirect
 (`[project.plugins.redirects.redirect_maps]`, [config.md](config.md)). A page that a plugin
-generated (gen-files, for example) has no new page to redirect to: commit its generated output as
+generated (gen-files, for example) has no new page to redirect to: add its generated output as
 a real page, or generate it in a step before the build (Z4), then redirect any anchor that came
 out different. Changing the URL scheme (`use_directory_urls`, a new `docs_dir` layout) is gate
 Z5. `check` refuses a build whose inputs changed after it was built: rebuild instead.

@@ -174,7 +174,8 @@ upgrades:
 
 1. Copy `assets/tools/docs/pyproject.toml` (`zensical==0.1.7`, no build system) to
    `tools/docs/pyproject.toml`, and add `tools/docs/.venv/` to `.gitignore`.
-2. Lock it and commit `pyproject.toml` and `uv.lock`:
+2. Lock it. `pyproject.toml` and `uv.lock` both belong in the repository (the user commits them,
+   SKILL.md rule 7):
 
    ```sh
    uv lock --project tools/docs

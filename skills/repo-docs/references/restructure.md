@@ -163,7 +163,8 @@ again. The restructure artifacts may stay uncommitted; only the files the plan t
 clean when apply starts.
 
 Then do the agent work the plan cannot: merge the content of `merge` sources into their target
-(never remove a merged source by hand: archive each one through a follow-up plan, an `[[archive]]`
+(never remove a merged source by hand: archive each one through a follow-up plan, written once this
+one's result is committed (Batching large jobs), with an `[[archive]]`
 entry with a status line that also adds its redirect). Archiving is the realistic end of a merge:
 a `[[delete]]` entry, even an approved one (G5), passes validate only when every block of the
 source exists word for word in another doc that the plan keeps, and still does after the plan's
@@ -472,7 +473,9 @@ Each of these was found in a real docs collection; check for each one.
 A restructure that touches more than about 30 files, or needs many mappings, is split into
 several plans run in sequence, each through all six stages: for example, first archive the
 records, then move the published pages, then split mixed pages. Each plan gets its own approval;
-write the next plan only after the previous one verified. Each plan also gets its own block
+write the next plan only after the previous one verified and its result is committed, because
+apply refuses files with uncommitted changes. Ask the user to commit it or to let you do it, and
+wait. The same holds for a follow-up plan that archives merged sources. Each plan also gets its own block
 baseline (taken after the previous plan was applied, named in its `[meta] blocks`) and declares
 its own mappings, receipts and apply log (Artifacts); run every `plan` command of the next plan with
 `--plan docs/internal/restructure/plan-2.toml`.
