@@ -3409,7 +3409,8 @@ ALT_RE = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 CARD_TITLE_RE = re.compile(r"^[ \t]*[-*+][ \t]+(?::[\w-]+:(?:\{[^}]*\})?[ \t]*)?(?:\*\*|__)(.+?)(?:\*\*|__)")
 FEATURE_BULLET_RE = re.compile(r"^[ \t]*[-*+][ \t]+(?:\S+[ \t]+)?(?:\*\*|__)(.+?)(?:\*\*|__)")
 # A heading that names the install command, and the wider set a README may use for it.
-INSTALL_HEADING_RE = re.compile(r"\W*install(ation|ing)?\b")
+# "Installing from source" is not where most readers get the install command
+INSTALL_HEADING_RE = re.compile(r"\W*install(ation|ing)?\b(?!.*\bfrom (the )?source)")
 START_HEADING_RE = re.compile(r"(?<!un)install|get(ting)? started|quick ?start")
 README_LINE_BUDGET = (50, 150)
 MAX_BADGES = 4

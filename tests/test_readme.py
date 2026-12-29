@@ -161,6 +161,9 @@ def test_a_homepage_without_cards_says_features_are_not_compared(tmp_path: Path)
 @pytest.mark.parametrize(
     ("body", "install"),
     [
+        # Building from source is not the command most readers need.
+        ("## Install from the source\n\n```sh\nmake install\n```\n\n## Install\n\n```sh\npip install tool\n```\n", "pip install tool"),
+        ("## Installing from source\n\n```sh\nmake install\n```\n", None),
         # "Uninstall" is not an install heading.
         ("## Uninstall\n\n```sh\npip uninstall tool\n```\n\n## Install\n\n```sh\npip install tool\n```\n", "pip install tool"),
         # A wrapper without a command is a gap to name, not a reason to take a block from elsewhere.
@@ -191,6 +194,23 @@ def test_an_install_heading_wins_over_headings_that_only_mention_it(tmp_path: Pa
     code, report = docstool_json(repo, "readme", "--home", "docs/index.md")
     assert code == 0, report["findings"]
     assert report["data"]["home"]["install"] == "pip install tool"
+
+
+@pytest.mark.parametrize(
+    ("before", "install"),
+    [
+        ("## Getting started\n\n```sh\npip install tool\n```\n\n", "pip install tool"),
+        # On its own it is still the README's install section.
+        ("", "make install"),
+    ],
+)
+def test_a_readme_section_on_building_from_source_does_not_win(tmp_path: Path, before: str, install: str) -> None:
+    repo = make_repo("readme-good", tmp_path)
+    readme = repo / "README.md"
+    text = re.sub(r"(?m)^## .*(?:[Ii]nstall|[Ss]tart).*$", "## Setup", readme.read_text(encoding="utf-8"))
+    readme.write_text(text + "\n" + before + "## Installing from source\n\n```sh\nmake install\n```\n", encoding="utf-8")
+    _, report = docstool_json(repo, "readme", "--home", "docs/index.md")
+    assert report["data"]["readme"]["install"] == install
 
 
 def test_a_get_started_block_is_not_taken_for_the_install_command(tmp_path: Path) -> None:
