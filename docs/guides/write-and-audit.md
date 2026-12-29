@@ -19,6 +19,12 @@ severity (`Blocking`, then `P0` to `P3`) and a confidence:
 - **likely**: a strong inference, with one side not fully confirmed;
 - **unverified**: a lead from a script or a heuristic, not yet confirmed.
 
+The audit also looks for what the docs leave out. It lists what a new user would ask, such as "what
+does this result mean?" or "what does it cost?", taken from what the project really has, and reports
+the questions no page answers. For each one it says who can answer it (the code, you or another
+party's documentation), and proposes where the answer belongs: an existing section, a new section or
+a new page.
+
 The report ends with the checks that ran and what was not tested. Only verified findings are fixed
 without asking, and only once you ask for fixes.
 
@@ -29,7 +35,8 @@ reference page for the config file". The skill picks the page type (tutorial, ho
 or explanation), takes every command, flag and default from the code, its `--help` output when
 that is safe to run, the tests or you, and marks anything it cannot confirm as
 `TODO(verify: …)` instead of guessing. It keeps the project's own terminology and house style:
-line wrapping, heading case, admonition syntax.
+line wrapping, heading case, admonition syntax. Before it writes, it lists the questions a new user
+would bring to the page, and at the end it reports the ones still open.
 
 ## Maintain
 
@@ -49,11 +56,13 @@ The skill's references hold the details an agent follows:
 [evidence][repo-docs-evidence],
 [page types][repo-docs-page-types],
 [writing rules][repo-docs-writing-rules],
-[audit][repo-docs-audit] and
+[audit][repo-docs-audit],
+[reader questions][repo-docs-reader-questions] and
 [maintain][repo-docs-maintain].
 
 [repo-docs-evidence]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/evidence.md
 [repo-docs-page-types]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/page-types.md
 [repo-docs-writing-rules]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/writing-rules.md
 [repo-docs-audit]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/audit.md
+[repo-docs-reader-questions]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/reader-questions.md
 [repo-docs-maintain]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/repo-docs/references/maintain.md

@@ -27,6 +27,17 @@
 - **Fix:** ...
 - **Auto-fixable:** no: <the side not yet confirmed>
 
+## Reader questions
+
+<What a new user would ask (reader-questions.md). Every unanswered one is also a finding above. Status:
+answered, partly, unanswered, not applicable. Who can answer: code, owner or external.>
+
+| Question | Source | Status | Answered at | Who can answer | Proposed place |
+| --- | --- | --- | --- | --- | --- |
+| <the question, in the user's words> | `<path>:<line>` | answered | `<page>`, "<heading>" |  |  |
+| <the question> | `<path>:<line>` | partly | `<page>`, "<heading>"; missing: <what> | owner | `<page>`, "<heading>" |
+| <the question> | `<path>:<line>` | unanswered | searched: <terms> | code: `<path>:<line>` | <existing section, new section after "<heading>", or new page (G8)> |
+
 ## Likely docs to update
 
 <Pages that are probably affected but where no single line is wrong yet, with the reason.>

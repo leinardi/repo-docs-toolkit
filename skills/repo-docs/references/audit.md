@@ -90,6 +90,7 @@ Findings in special places:
 | Procedures | Steps in order, prerequisites stated, a verification step, warnings before the steps they guard |
 | Examples | Config and code examples against the current schema and API; outputs against the program |
 | Completeness | Every flag, key, env var and exit code has a reference entry (page-types.md: Reference) |
+| Reader questions | What a new user would ask and no page answers ([reader-questions.md](reader-questions.md)): a table in the report, and a finding with a proposed place for each unanswered question |
 | Page type | Each page does one job (page-types.md); mixed pages are a P3 finding with a split proposed |
 | Duplication | `duplicates` in the inventory: copies that already disagree are P1; copies that agree are P3 with a single home proposed |
 | Lifecycle | Pages the inventory hints are records (ticked checklists, dated status, plans) but read as current |
@@ -100,7 +101,7 @@ Style findings are reported only when they mislead (writing-rules.md W1 to W15).
 ## Step 4: the report
 
 Use the shape of [audit-report.md](../assets/audit-report.md): a header with scope, coverage and
-counts by severity; one entry per finding with both sides cited; then "Likely docs to update",
+counts by severity; one entry per finding with both sides cited; then "Reader questions", "Likely docs to update",
 "Surveyed only", "Checks run", "Not tested" and "Assumptions". Number the findings `F1`, `F2`, ...
 by severity, most severe first.
 
