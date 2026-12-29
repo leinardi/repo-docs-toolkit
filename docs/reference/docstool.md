@@ -12,6 +12,15 @@ python3 -I <skill-dir>/scripts/docstool.py <command> [options]
 directory, so a file in the repository being checked can never shadow a standard-library module.
 `python3 -I docstool.py --version` prints the version.
 
+`<skill-dir>` is the directory of an installed skill. With the Claude Code plugin, you can use the
+marketplace copy:
+
+```sh
+python3 -I ~/.claude/plugins/marketplaces/repo-docs-toolkit/skills/repo-docs/scripts/docstool.py check
+```
+
+With `npx skills`, it is `repo-docs` in your agent's skills directory.
+
 ## Common options
 
 Every command takes these options. `site-build` is the exception for `--out`, which there names
@@ -42,6 +51,10 @@ Coverage is reported apart from findings. Every run prints a coverage table with
 (the site config, the nav, `exclude_docs`, redirects, the slug style, the files scanned), each
 `complete`, `not_applicable`, `partial` or `failed` with a reason. A run whose required input is
 partial exits 3 rather than reporting a clean result it cannot vouch for.
+
+After an exit 3, read the coverage table: the row marked `partial` or `failed` names the input and
+the reason. Fix that input, or check that part by hand. The findings it did print are still valid.
+Exit 3 wins over exit 1.
 
 ## What docstool writes
 
@@ -169,9 +182,9 @@ Find commands, flags, env vars and paths the docs name that the code no longer h
 Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 
 `drift` skips `docs/internal/restructure/` and `docs/internal/history/` unless `--include-records`
-is set, because those pages describe the past on purpose; the `records` coverage row gives the count.
-An environment variable nothing reads stays a P2 and says that dependencies were not scanned. One
-read through a traced Rust callback or forwarding function is a P3.
+is set, because those pages describe the past on purpose; the `records` coverage row gives the
+count. An environment variable nothing reads stays a P2 and says that dependencies were not scanned.
+One read through a traced Rust callback or forwarding function is a P3.
 
 ## site-audit
 

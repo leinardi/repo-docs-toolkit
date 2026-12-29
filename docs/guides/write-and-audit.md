@@ -19,6 +19,18 @@ severity (`Blocking`, then `P0` to `P3`) and a confidence:
 - **likely**: a strong inference, with one side not fully confirmed;
 - **unverified**: a lead from a script or a heuristic, not yet confirmed.
 
+The severity says how much a wrong doc can hurt a reader:
+
+| Severity | What it means |
+| --- | --- |
+| `Blocking` | Do not publish it: a step is wrong or cannot be followed |
+| `P0` | Following it can lose data, break security or damage hardware |
+| `P1` | Following it fails, such as a renamed flag or a broken link in a procedure |
+| `P2` | It misleads or confuses, but the reader can recover |
+| `P3` | Polish: wording, or an old but harmless number |
+
+Fix `Blocking`, `P0` and `P1` first.
+
 The audit also looks for what the docs leave out. It lists what a new user would ask, such as "what
 does this result mean?" or "what does it cost?", taken from what the project really has, and reports
 the questions no page answers. For each one it says who can answer it (the code, you or another
