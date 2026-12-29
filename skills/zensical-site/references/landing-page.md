@@ -35,7 +35,7 @@ toggle stay the theme's. Every rule in `home.css` is scoped to the homepage wrap
 
 ## Step 1: Write the brief
 
-Before any page text, answer four questions about this project. Each answer cites its source (a
+Before any page text, answer five questions about this project. Each answer cites its source (a
 `path:line`, a command's real output) or says "stated by the user". Read the code, the docs, the
 README and the changelog (when there is one) first; ask the user what they cannot tell you. A
 repository rarely records what readers doubt: cite the fact behind a doubt and mark its wording
@@ -44,9 +44,10 @@ repository rarely records what readers doubt: cite the fact behind a doubt and m
 | Question | A useful answer |
 | --- | --- |
 | Who is it for? | The person and the situation that brings them here, not "developers" |
+| What is its main job? | What it does for that reader every day, in one sentence |
 | What would they doubt? | The one to three reasons this reader would close the page, in their words |
 | What is unusual? | What this project does that the reader would not expect from others of its kind |
-| What is the best real proof? | The one thing that exists today and settles the biggest doubt: an output, a screen, a measured number, a before and after |
+| What is the best real proof? | The one thing that exists today and shows the project doing its main job: an output, a screen, a measured number, a before and after |
 
 Then list the sections (Step 2) in order, and next to each the answer it comes from:
 
@@ -55,13 +56,14 @@ Then list the sections (Step 2) in order, and next to each the answer it comes f
 
 - **Tagline:** <one sentence; "unchanged", or the proposed new one> (<source>)
 - **For:** <who, in which situation> (<source>)
+- **Main job:** <what it does for them every day> (<source>)
 - **Doubts:** 1. <doubt> (<source>) 2. ...
 - **Unusual:** <what> (<source>)
 - **Proof:** <what, and where it comes from>; on the first screen as <section>
 
 | # | Section | Comes from | Shows |
 | --- | --- | --- | --- |
-| 1 | <section> | <for, doubt 1, unusual or proof> | <the content, with its source> |
+| 1 | <section> | <for, main job, doubt 1, unusual or proof> | <the content, with its source> |
 
 <Below the table: the content of a section that needs its own table or list, with sources>
 
@@ -83,7 +85,7 @@ Open: <what only the user can answer>
 ## Step 2: Choose the sections
 
 The hero is always first. Every other section is optional, and the brief decides which ones the page
-has and in which order: the biggest doubt is settled first.
+has and in which order: first the main job, shown at work, then the biggest doubt.
 
 | Section | Use it when | Written as |
 | --- | --- | --- |
@@ -93,7 +95,7 @@ has and in which order: the biggest doubt is settled first.
 | Before and after | It replaces something the reader does by hand or with other code today | `<div class="rdt-pair" markdown>` around two blocks |
 | How it works | The doubt is about trust, safety or architecture | A short numbered list, or a diagram the project already has |
 | Comparison | Readers already know an alternative, and every cell has a source | A table |
-| Gallery | A visual product with three or more screens that show different things, or one screen that supports a section lower on the page | `<div class="rdt-gallery" markdown>`, one paragraph per screen |
+| Gallery | A visual product with three or more screens that show different things, or one screen that supports a section lower on the page (a wide close-up is a plain image instead: the frame crops it) | `<div class="rdt-gallery" markdown>`, one paragraph per screen |
 | Limits | A wrong assumption would cost the reader time, money or data, and no other section can say it in passing | At most three lines: what it needs, what it does not do. The rest belongs in the docs |
 | Links by goal | Several kinds of reader need different pages next | A plain list, "To do X: page" |
 | Cards | Three to six independent capabilities that no other section shows | `<div class="grid cards" markdown>` |
@@ -102,6 +104,11 @@ has and in which order: the biggest doubt is settled first.
   the brief.
 - **Proof on the first screen**: at 1440 x 900 the reader sees real proof without scrolling, so the
   section that holds it comes right after the hero.
+- **The first screen stands for the whole project.** A reader who sees only that must be able to say
+  what the project does for them every day. An unusual detail or an edge case it handles well, however
+  impressive, reads as its only feature there: give it a section lower on the page, or one line in a
+  section about the main job. For a visual product that is usually its main screen; for a tool that
+  measures or reports, a table of its real results is the main job at work.
 - Do not say the same thing twice: a capability that an example, a table or the limits already show
   gets no card.
 - A section the table does not list is fine when the brief needs one, in plain Markdown.

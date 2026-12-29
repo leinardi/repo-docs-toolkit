@@ -121,8 +121,8 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
 
 ## Checklist: landing page
 
-1. Write the brief: who it is for, what they would doubt, what is unusual, the best real proof, each
-   with its source.
+1. Write the brief: who it is for, its main job, what they doubt, what is unusual, the best real
+   proof, each with its source.
 2. Choose three to five sections from it, in order, proof first; the user approves the brief (Z7).
 3. Copy `home.html`, `home.css` and `brand.css` as shipped.
 4. Write `docs/index.md` from the brief: benefits first, short, every claim true without a footnote;

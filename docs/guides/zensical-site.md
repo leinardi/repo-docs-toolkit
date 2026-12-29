@@ -45,10 +45,10 @@ python3 -I <skill-dir>/scripts/docstool.py contrast '#0f766e' --slate '#5eead4'
 
 ## The landing page
 
-The landing page starts with a short brief: who the project is for, what they would doubt, what is
-unusual about it and the best real proof, each with its source in the project or from you. The
-brief decides which sections the page has and in which order, normally three to five, with the
-proof on the first screen. You approve it before the page is written.
+The landing page starts with a short brief: who the project is for, its main job, what they would
+doubt, what is unusual about it and the best real proof, each with its source in the project or
+from you. The brief decides which sections the page has and in which order, normally three to
+five, with the proof on the first screen. You approve it before the page is written.
 
 The template is configured, never edited. The skill copies `home.html` and `home.css` as shipped,
 writes `docs/index.md` from the brief and sets one brand colour in `brand.css`. The header, search,
