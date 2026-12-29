@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import DOCSTOOL, docstool_code, docstool_json, git, make_repo
+from conftest import DOCSTOOL, docstool_code, docstool_json, git, load_module, make_repo
 
 
 def found(report: dict[str, Any]) -> set[tuple[str, str, int]]:
@@ -560,3 +560,46 @@ def test_a_record_does_not_document_a_variable_or_hide_a_removal(tmp_path: Path)
     assert "removed-still-documented" not in {f["check"] for f in report["findings"]}
     _, included = docstool_json(repo, "drift", "--base", "HEAD~1", "--include-records")
     assert "removed-still-documented" in {f["check"] for f in included["findings"]}
+
+
+def languages(report: dict[str, Any]) -> dict[str, Any]:
+    return next(r for r in report["coverage"] if r["input"] == "languages")
+
+
+def test_a_project_in_a_language_drift_cannot_read_is_not_complete(tmp_path: Path) -> None:
+    repo = env_repo(tmp_path, {"src/App.java": 'class App { String t = System.getenv("TOKEN"); }\n'}, doc="Run `app --nope`.\n")
+    code, report = docstool_json(repo, "drift")
+    assert code == 3
+    assert languages(report)["state"] == "partial"
+    assert "Java: 1" in languages(report)["reason"]
+    assert docstool_code(repo, "drift", "--allow-partial") == 0
+
+
+def test_a_few_unread_files_are_named_but_do_not_fail_the_run(tmp_path: Path) -> None:
+    rust = {f"src/{name}.rs": "fn run() {}\n" for name in ("a", "b")}
+    repo = env_repo(tmp_path, {**rust, "src/shim.c": "int x;\n"}, doc="Nothing.\n")
+    code, report = docstool_json(repo, "drift")
+    assert code == 0
+    assert languages(report)["state"] == "partial"
+    assert "C: 1" in languages(report)["reason"]
+
+
+def test_vendored_and_test_sources_do_not_count_as_unread(tmp_path: Path) -> None:
+    files = {"src/a.rs": "fn run() {}\n", "vendor/z/z.c": "int x;\n", "tests/T.java": "class T {}\n"}
+    _, report = docstool_json(env_repo(tmp_path, files, doc="Nothing.\n"), "drift")
+    assert languages(report)["state"] == "complete"
+
+
+@pytest.mark.parametrize(("name", "language"), [("run.ps1", "PowerShell"), ("App.vue", "Vue"), ("App.svelte", "Svelte"), ("lib.hpp", "C++")])
+def test_scripts_components_and_headers_are_sources_too(tmp_path: Path, name: str, language: str) -> None:
+    code, report = docstool_json(env_repo(tmp_path, {f"src/{name}": "x\n"}, doc="Nothing.\n"), "drift")
+    assert code == 3
+    assert f"{language}: 1" in languages(report)["reason"]
+
+
+def test_every_code_extension_is_read_or_named_as_unread() -> None:
+    module = load_module("docstool_languages", DOCSTOOL)
+    # Shell, build scripts, and files with no place for a flag or a variable.
+    others = {".sh", ".bash", ".zsh", ".fish", ".kts", ".blp", ".ui", ".css", ".scss"}
+    assert module.CODE_EXTENSIONS - others <= module.LANG_OF.keys() | module.UNREAD_LANG_OF.keys()
+    assert not module.LANG_OF.keys() & module.UNREAD_LANG_OF.keys()

@@ -4236,6 +4236,44 @@ LANG_OF = {
     ".jsx": "js",
     ".mts": "js",
 }
+# Source languages drift has no patterns for: it cannot see the flags and variables they define.
+UNREAD_LANG_OF = {
+    ".c": "C",
+    ".cc": "C++",
+    ".clj": "Clojure",
+    ".cpp": "C++",
+    ".cs": "C#",
+    ".cxx": "C++",
+    ".dart": "Dart",
+    ".erl": "Erlang",
+    ".ex": "Elixir",
+    ".fs": "F#",
+    ".groovy": "Groovy",
+    ".h": "C or C++ header",
+    ".hpp": "C++",
+    ".hs": "Haskell",
+    ".java": "Java",
+    ".jl": "Julia",
+    ".kt": "Kotlin",
+    ".lua": "Lua",
+    ".m": "Objective-C",
+    ".ml": "OCaml",
+    ".mm": "Objective-C",
+    ".nim": "Nim",
+    ".php": "PHP",
+    ".pl": "Perl",
+    ".pm": "Perl",
+    ".ps1": "PowerShell",
+    ".rb": "Ruby",
+    ".scala": "Scala",
+    ".svelte": "Svelte",
+    ".swift": "Swift",
+    ".vala": "Vala",
+    ".vb": "Visual Basic",
+    ".vue": "Vue",
+    ".zig": "Zig",
+}
+VENDORED_DIRS = frozenset({"vendor", "node_modules", "third_party"})
 CLAP_FIELD_RE = re.compile(
     r"#\[(?:arg|clap)\(((?:[^\[\]]|\[[^\[\]]*\])*)\)\]\s*(?:(?:///[^\n]*|#\[[^\]]*\])\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:r#)?(\w+)\s*:"
 )
@@ -5073,6 +5111,27 @@ def _placeholder(token: str) -> bool:
     return not re.match(r"^[\w.+/@:-]+$", token) or token.isupper()
 
 
+def _language_coverage(repo: Repo) -> tuple[CoverageRow, bool]:
+    """The row for the source languages, and whether most of the source files are in one drift cannot read."""
+    read: Counter[str] = Counter()
+    unread: Counter[str] = Counter()
+    for rel in repo.files:
+        path = PurePosixPath(rel)
+        if _is_test_path(rel) or VENDORED_DIRS & set(path.parts[:-1]):
+            continue
+        suffix = path.suffix.lower()
+        if suffix in LANG_OF:
+            read[LANG_OF[suffix]] += 1
+        elif suffix in UNREAD_LANG_OF:
+            unread[UNREAD_LANG_OF[suffix]] += 1
+    if not unread:
+        reason = ", ".join(f"{name}: {count}" for name, count in sorted(read.items()))
+        return CoverageRow("languages", "complete" if read else "not_applicable", reason or "no source files"), False
+    files = ", ".join(f"{name}: {count}" for name, count in sorted(unread.items()))
+    row = CoverageRow("languages", "partial", f"flags and variables in these source files are not read, check them by hand ({files})")
+    return row, unread.total() >= read.total()
+
+
 def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
     repo = Repo(Path(args.root))
     site = load_site(repo, report)
@@ -5086,6 +5145,8 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
         report.coverage.append(
             CoverageRow("records", "complete", f"{len(records)} restructure and history records not read; --include-records reads them")
         )
+    languages_row, is_mostly_unread = _language_coverage(repo)
+    report.coverage.append(languages_row)
     binaries = project_binaries(repo)
     # Definitions in the code
     makefiles = {r: None for r in repo.files if PurePosixPath(r).name in ("Makefile", "GNUmakefile", "makefile") and not _is_test_path(r)}
@@ -5318,7 +5379,7 @@ def cmd_drift(args: argparse.Namespace, report: Report) -> list[str]:
             "package_scripts": sorted(scripts),
         }
     )
-    return ["markdown", "make", "flags", "env"]
+    return ["markdown", "make", "flags", "env", *(["languages"] if is_mostly_unread else [])]
 
 
 def _first_flag(message: str) -> str:
