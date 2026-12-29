@@ -282,7 +282,7 @@ version is a Migration finding: report it, and do not save a new baseline over i
 For any change to the theme HTML, or to `home.html` or `home.css`, take screenshots of the
 landing page at 1440, 768 and 390 px in both schemes. Use
 `skills/zensical-site/scripts/screenshots.py` on `<scratch>/after` (see
-`skills/zensical-site/references/landing-page.md`, Step 6), and look at them before
+`skills/zensical-site/references/landing-page.md`, Step 7), and look at them before
 reporting.
 
 A gate that cannot run on this host goes into the report as not run, with the reason. It is

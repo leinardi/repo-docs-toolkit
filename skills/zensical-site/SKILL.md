@@ -27,6 +27,9 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
 
 `<skill-dir>` is the directory that holds this file; `<scratch>` is a directory outside the
 repository, such as the session scratchpad. `contrast` reads no files and needs no `--root`.
+`site-build` runs the site generator, so it needs the project's own Zensical: start it with
+`uv run --locked --project <repo>/tools/docs python3 -I ...`. To keep the environment that uv creates out
+of the repository, set `UV_PROJECT_ENVIRONMENT=<scratch>/venv`.
 
 | Exit | Meaning | What you do |
 | --- | --- | --- |
@@ -63,7 +66,7 @@ result they qualify is "partially verified", whatever the exit code.
    partials. The one other template allowed is an `overrides/main.html` that fills only
    `extrahead` (icons, manifest, `theme-color`; [config.md](references/config.md)).
 5. **The landing page is configured, never edited.** `home.html` and `home.css` are copied as
-   shipped; a project sets front matter and one brand colour
+   shipped; a project sets front matter, one brand colour and the sections its brief calls for
    ([landing-page.md](references/landing-page.md)).
 6. **GitHub-compatible anchors and no published internals.** The template's `toc.slugify` and
    `exclude_docs = "internal/"` on every site. On a site that is already live, switching the
@@ -96,13 +99,13 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
    repository (name, description, URLs, default branch).
 3. Navigation: folders, or an explicit `nav` when order matters. Fix the links that leave
    `docs/` (`check` lists them).
-4. The landing page ([landing-page.md](references/landing-page.md)).
+4. The landing page, from an approved brief ([landing-page.md](references/landing-page.md)).
 5. The `tools/docs` uv project and its `uv.lock`, plus a Dependabot `uv` entry; with make-common,
    `zensical.mk` in uv mode.
 6. `site-audit`, `check` and `contrast` clean; `site-build` passes.
 7. The Pages workflow ([deploy.md](references/deploy.md)); the user sets the Pages source (Z2).
 8. `scripts/screenshots.py` at 1440, 768 and 390 pixels, light and dark, reviewed by the user
-   ([landing-page.md](references/landing-page.md), Step 6).
+   ([landing-page.md](references/landing-page.md), Step 7).
 
 ## Checklist: migrate
 
@@ -118,11 +121,14 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
 
 ## Checklist: landing page
 
-1. Pick the example by project type: `cli`, `gtk-app` or `library`.
-2. Copy `home.html`, `home.css` and `brand.css` as shipped.
-3. Write `docs/index.md` from the example, every claim from the repository.
-4. Brand colour in `brand.css`; `contrast` passes for both schemes.
-5. Build, `check`, then `scripts/screenshots.py` and the manual review at three widths in both
+1. Write the brief: who it is for, its main job, what they doubt, what is unusual, the best real
+   proof, each with its source.
+2. Choose three to five sections from it, in order, proof first; the user approves the brief (Z7).
+3. Copy `home.html`, `home.css` and `brand.css` as shipped.
+4. Write `docs/index.md` from the brief: benefits first, short, every claim true without a footnote;
+   the evidence stays in the brief.
+5. Brand colour in `brand.css`; `contrast` passes for both schemes.
+6. Build, `check`, then `scripts/screenshots.py` and the manual review at three widths in both
    schemes.
 
 ## Stop and ask
@@ -135,6 +141,7 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
 | Z4 | Replacing what an unsupported plugin or a hook did |
 | Z5 | Changing URLs or anchors: `use_directory_urls`, the layout of `docs/`, the slug style (`toc.slugify`) |
 | Z6 | The first `site-build` in a repository: it runs the generator and the project's hooks |
+| Z7 | The homepage brief: its answers, the sections and their order, before `docs/index.md` is written |
 
 ## Before you say done
 
@@ -142,7 +149,8 @@ the repo-docs skill's restructure mode; this skill takes over once the content i
 - The strict build passed, and the report names the Zensical version it used.
 - For a migration: the URL baseline check passed, or the report says "partially verified" and
   why.
-- For a landing page: `contrast` passed, and the screenshots went to the user.
+- For a landing page: the user approved the brief, every section comes from it, `contrast` passed, and
+  the screenshots went to the user.
 - For an audit: nothing in the repository changed, and every finding names its config line, its
   fix and the gate the fix needs.
 - The report lists what was checked, with the command, and what was not.

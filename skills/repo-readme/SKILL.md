@@ -30,7 +30,7 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
 
 | Exit | Meaning | What you do |
 | --- | --- | --- |
-| 0 | No findings, every required input analysed | Report it as clean |
+| 0 | No findings, every required input analysed | Report it as clean; a row named "not required but partial" (`home-install`) goes into the report too |
 | 1 | Findings | Fix them or report them |
 | 2 | Usage error | Read the message; fix the call |
 | 3 | Coverage incomplete: the README or the homepage could not be read or parsed | Never report it as clean; name the input |
@@ -61,8 +61,8 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
    [readme.md](references/readme.md); in-page links use GitHub's `#-slug` form.
 6. **`<picture>` always has an `<img>` fallback**, and images are absolute URLs when the README is
    also a registry page.
-7. **The homepage is canonical.** With a Zensical homepage, the README's tagline, feature titles
-   and first install command are the homepage's, verbatim.
+7. **The homepage is canonical.** With a Zensical homepage, the README's tagline and first install
+   command are the homepage's, verbatim, and every homepage card is one of the README's features.
 8. **Nothing is lost.** Content removed from a README lands in the docs first (R4).
 9. **No side effects without agreement.** Read-only commands only; running the project to capture
    usage output, or any `gh` call that writes, needs the user's agreement.
@@ -95,8 +95,10 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
    python3 -I <skill-dir>/scripts/docstool.py drift --root <repo> --scope repo
    ```
 
-   A `readme-drift` finding on the homepage means the README has something the homepage lacks:
-   fix whichever is wrong, not always the README. `drift` checks commands in code blocks and
+   For a `readme-drift` finding, fix whichever side is wrong, not always the README. The `home` row
+   names README features without a card: right when the homepage shows them in a section of its own or
+   not at all by choice. `home-install` partial means that the install commands were not compared:
+   compare them by hand, or say that a page leaves them out on purpose. `drift` checks commands in code blocks and
    inline code; a command written in plain prose is yours to check. A P3 `unverified` lead, such
    as `make-missing` in a repository with no Makefile, makes the run exit 1 although it may name
    another project's command: check it, then fix it or report it as a lead you ignored, with the

@@ -21,14 +21,13 @@
 </p>
 
 Driftwood is a notes app for the GNOME desktop. Your notes stay Markdown files in a folder you
-choose, so nothing locks them in.
+choose, so nothing locks them in. Search finds a note as you type, and every action has a shortcut.
 
 ## ✨ Features
 
-- **Plain files:** notes are Markdown files that any editor, sync tool or backup can read.
-- **Instant search:** every matching note appears as you type, title matches first.
-- **Light and dark:** follows the system style and adapts from a phone to a wide desktop.
-- **Keyboard first:** every action has a shortcut, listed in the shortcuts window.
+- **Plain files:** notes are Markdown files that any editor or backup can read.
+- **Safe to sync:** a note that another program changed is loaded again, never overwritten.
+- **No account:** the app has no sign-in and asks for no network access.
 
 ## 📦 Installation
 

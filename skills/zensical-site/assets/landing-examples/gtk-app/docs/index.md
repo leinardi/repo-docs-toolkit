@@ -25,7 +25,25 @@ flatpak install flathub io.example.Driftwood
 
 </div>
 
-## Features
+## A closer look
+
+<div class="rdt-gallery" markdown>
+
+![The note list filtered by a search](assets/search-light.svg){ .only-light }
+![The note list filtered by a search, dark style](assets/search-dark.svg){ .only-dark }
+Search: matching titles come first, then matching text.
+
+![The shortcuts window](assets/shortcuts-light.svg){ .only-light }
+![The shortcuts window, dark style](assets/shortcuts-dark.svg){ .only-dark }
+Shortcuts: every action has one, listed in one window.
+
+![The note list in a narrow window](assets/narrow-light.svg){ .only-light }
+![The note list in a narrow window, dark style](assets/narrow-dark.svg){ .only-dark }
+Narrow windows: the list and the note become two pages.
+
+</div>
+
+## Your notes stay yours
 
 <div class="grid cards" markdown>
 
@@ -33,24 +51,18 @@ flatpak install flathub io.example.Driftwood
 
     **Plain files**
 
-    Notes are Markdown files in a folder you choose, so any editor, sync tool or backup can read them.
+    Notes are Markdown files in a folder you choose, so any editor or backup can read them.
 
-- :lucide-search:{ .lg }
+- :lucide-refresh-cw:{ .lg }
 
-    **Instant search**
+    **Safe to sync**
 
-    Type a few letters and every matching note appears, ranked by title first and then by content.
+    A note that another program changed is loaded again, and never overwritten with an older version.
 
-- :lucide-moon:{ .lg }
+- :lucide-user-x:{ .lg }
 
-    **Light and dark**
+    **No account**
 
-    Follows the system style and accent colour, and adapts its layout from a phone to a wide desktop.
-
-- :lucide-keyboard:{ .lg }
-
-    **Keyboard first**
-
-    Every action has a shortcut, listed in the shortcuts window, and focus never gets lost between panes.
+    The app has no sign-in and asks for no network access, so nothing leaves your computer.
 
 </div>

@@ -9,6 +9,7 @@ new one, or when the user asks whether an existing site is set up well. Facts ar
 - [Auditing an existing site](#auditing-an-existing-site)
 - [What site-audit reports](#what-site-audit-reports)
 - [Upgrading Zensical](#upgrading-zensical)
+- [Refresh the landing page files](#refresh-the-landing-page-files)
 - [Changes to watch](#changes-to-watch)
 
 ## Auditing an existing site
@@ -156,6 +157,39 @@ the finding.
      attribute list needs `attr_list`: a `markdown_extensions` list replaces the defaults, so add
      `[project.markdown_extensions.attr_list]` when the list leaves it out (in `mkdocs.yml`,
      `- attr_list` under `markdown_extensions:`).
+
+## Refresh the landing page files
+
+A site holds its own copies of `home.html` and `home.css`, so an update of this skill does not change
+them. Refresh them when the page needs something the copy lacks (three, five or six cards, an install
+block lower on the page, a gallery, a pair), or when an audit finds them out of date:
+
+1. Compare the copies with the shipped files; no output means they are current:
+
+   ```sh
+   cmp <skill-dir>/assets/stylesheets/home.css <repo>/docs/stylesheets/home.css
+   cmp <skill-dir>/assets/overrides/home.html <repo>/overrides/home.html
+   ```
+
+2. Build the site and take screenshots, then replace both copies. A copy that somebody edited by hand
+   differs from every shipped version (`git log` on the file shows the edit): ask before replacing it.
+3. Remove project CSS that worked around the old file, and its `extra_css` entry when the file ends up
+   empty: a rule for the number of card columns, a style for a screenshot grid (use `rdt-gallery`).
+   Wrap an install block that had lost its wrapper in `rdt-install` again.
+4. Build, `check`, and compare new screenshots with the old ones.
+
+Compared with a copy from before the brief-based landing page, a page whose Markdown stays the same
+can change like this. Tell the owner which rows apply before you replace the file:
+
+| The page has | What changes |
+| --- | --- |
+| Hero, then a showcase, then an install block or anything else | Nothing in the layout. This is the shape the earlier examples had |
+| A showcase that does not directly follow the hero | From 60em up it is no longer beside the hero: it stays in place at full width. Move it right after the hero to keep it there |
+| An install block that does not directly follow the hero or the showcase beside it | It stays where it is written, at full width, instead of under the hero |
+| An install block right after the hero, with a showcase below it | The hero and the install block are centred, the showcase is below them |
+| Neither right after the hero | The hero is left-aligned instead of centred |
+| Three, five or six cards | Rows without gaps: 3, 3 + 2 or 3 + 3 on wide screens; an odd last card takes the row on medium ones |
+| Text between the sections | Paragraphs and lists get a readable line length; images, code, tables and a paragraph with an `align` attribute do not |
 
 ## Changes to watch
 

@@ -42,8 +42,7 @@ photos/IMG_0002.jpg  ->  photos/holiday-0002.jpg
 Renamed 2 files.
 ```
 
-Run `ferrule undo` in the same directory to reverse it. The [documentation][docs] covers every
-option, the journal format and how ferrule handles symlinks.
+Run `ferrule undo photos/` to reverse it. The [documentation][docs] covers every option, the journal format and how ferrule handles symlinks.
 
 ## 🤝 Contributing
 

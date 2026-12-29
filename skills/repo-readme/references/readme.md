@@ -96,13 +96,17 @@ repository's own section names when it has them; the emoji is a prefix, not a re
 
 ## Features, install and usage
 
-- **Features**: 3 to 6 bullets, each `- **Title:** one sentence.`. With a homepage, the titles
-  are the homepage's feature card titles, same order (`docstool readme --home` compares them).
+- **Features**: 3 to 6 bullets, each `- **Title:** one sentence.`. Every card on
+  the homepage is one of them, with the same title and in the same order (`docstool readme --home`
+  reports a missing one). Capabilities that the homepage shows in a section of its own have no card and
+  still belong here; the `home` coverage row names them. Choose each one from the code.
 - **Install**: the one recommended command in a code block, then at most two alternatives in a
   sentence, and a link to the full list in the docs. No published package: the section is
   building from source with the repository's own commands; no build commands either: ask, and
-  leave the section as a question for the owner rather than guessing a command. With a homepage, the first code block of
-  this section is the homepage's first install command, exactly.
+  leave the section as a question for the owner rather than guessing a command. With a homepage, the
+  first code block of this section is the homepage's first install command, exactly. A partial
+  `home-install` coverage row means that docstool found no install block on one page or both, under an
+  Install heading or in the homepage's `rdt-install`, so nothing was compared: do it by hand.
 - **Configuration**: only when a first run needs it (a required key, a mode with no default): the
   smallest working example, every key checked against the type the loader fills, and a link to
   the full reference in the docs.
@@ -181,4 +185,4 @@ python3 -I <skill-dir>/scripts/docstool.py readme --root <repo> --home docs/inde
 | `readme-license` | No License section, or not the last one |
 | `broken-anchor` | An in-page link to an anchor no heading has |
 | `readme-todo` | A `TODO(verify ...)` still in the README: an open question for the owner |
-| `readme-drift` | Tagline, features or install command differ from the homepage (`--home`); reported on the README for what it lacks and on the homepage for what it lacks |
+| `readme-drift` | Tagline, features or install command differ from the homepage (`--home`) |

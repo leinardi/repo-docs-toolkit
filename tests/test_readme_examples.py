@@ -57,23 +57,25 @@ def test_example_readme_is_clean_and_in_budget(name: str, tmp_path: Path) -> Non
     code, report = readme_report(example_repo(name, tmp_path))
     assert code == 0, report["findings"]
     assert 50 <= report["data"]["readme"]["lines"] <= 150
-    assert report["data"]["readme"]["features"] == report["data"]["home"]["features"]
+    # An example without cards has nothing to compare the features with; the coverage row says so.
+    home = report["data"]["home"]
+    assert home["features"] == (report["data"]["readme"]["features"] if name == "gtk-app" else [])
     assert report["data"]["readme"]["install"] == report["data"]["home"]["install"]
 
 
-def test_drift_is_reported_in_both_directions(tmp_path: Path) -> None:
-    repo = example_repo("cli", tmp_path)
+def test_a_renamed_feature_is_drift_on_the_readme(tmp_path: Path) -> None:
+    repo = example_repo("gtk-app", tmp_path)
     readme = repo / "README.md"
     text = readme.read_text(encoding="utf-8")
-    # The README renames a feature: the homepage card is missing from the README, and the README's
-    # new title is missing from the homepage.
-    readme.write_text(text.replace("**No collisions:**", "**Collision checks:**"), encoding="utf-8")
+    # The README renames a feature: the homepage card is missing from the README. The README's new title
+    # has no card, which is only noted: the homepage may show it in a section of its own.
+    readme.write_text(text.replace("**Safe to sync:**", "**Sync checks:**"), encoding="utf-8")
     code, report = readme_report(repo)
     assert code == 1
     files = {f["file"] for f in report["findings"] if f["check"] == "readme-drift"}
-    assert files == {"README.md", "docs/index.md"}
-    messages = " ".join(f["message"] for f in report["findings"])
-    assert "'No collisions'" in messages and "'Collision checks'" in messages
+    assert files == {"README.md"}
+    assert "'Safe to sync'" in " ".join(f["message"] for f in report["findings"])
+    assert "'Sync checks'" in {r["input"]: r["reason"] for r in report["coverage"]}["home"]
 
 
 @pytest.mark.parametrize(
@@ -100,7 +102,7 @@ def test_the_code_of_conduct_asset_is_the_covenant_with_its_reporting_note() -> 
 
 
 def test_cards_without_recognisable_titles_make_the_home_input_partial(tmp_path: Path) -> None:
-    repo = example_repo("cli", tmp_path)
+    repo = example_repo("gtk-app", tmp_path)
     home = repo / "docs" / "index.md"
     home.write_text(re.sub(r"^    \*\*(.+?)\*\*$", r"    \1", home.read_text(encoding="utf-8"), flags=re.MULTILINE), encoding="utf-8")
     code, report = readme_report(repo)
@@ -119,26 +121,26 @@ def test_an_unverified_todo_is_reported(tmp_path: Path) -> None:
 
 
 def test_one_untitled_card_makes_the_home_input_partial(tmp_path: Path) -> None:
-    repo = example_repo("cli", tmp_path)
+    repo = example_repo("gtk-app", tmp_path)
     home = repo / "docs" / "index.md"
-    home.write_text(home.read_text(encoding="utf-8").replace("    **No collisions**", "    No collisions, ever."), encoding="utf-8")
+    home.write_text(home.read_text(encoding="utf-8").replace("    **Safe to sync**", "    Safe to sync, always."), encoding="utf-8")
     code, report = readme_report(repo)
     assert code == 3
     assert "1 feature cards" in {r["input"]: r["reason"] for r in report["coverage"]}["home"]
 
 
 def test_bullets_inside_a_card_are_not_cards(tmp_path: Path) -> None:
-    repo = example_repo("cli", tmp_path)
+    repo = example_repo("gtk-app", tmp_path)
     home = repo / "docs" / "index.md"
     text = home.read_text(encoding="utf-8").replace(
-        "    Two files that would end up with the same name stop the run before anything is renamed.\n",
-        "    Two files that would end up with the same name stop the run before anything is renamed.\n\n    - **Note:** case-only renames count too.\n    - plain sub-bullet\n",
+        "    A note that another program changed is loaded again, and never overwritten with an older version.\n",
+        "    A note that another program changed is loaded again, and never overwritten with an older version.\n\n    - **Note:** deleted notes count too.\n    - plain sub-bullet\n",
     )
     assert "**Note:**" in text
     home.write_text(text, encoding="utf-8")
     code, report = readme_report(repo)
     assert code == 0, report["findings"]
-    assert report["data"]["home"]["features"] == ["Preview first", "Undo the last run", "No collisions", "Fast on big trees"]
+    assert report["data"]["home"]["features"] == ["Plain files", "Safe to sync", "No account"]
 
 
 @pytest.mark.parametrize("name", LANDING_EXAMPLES)

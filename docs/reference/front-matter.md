@@ -32,11 +32,25 @@ home:
 
 ## The page body
 
-The body is plain Markdown, in this order:
+The body is plain Markdown: normally three to five sections, in the order the page's readers need.
+Every section is optional. These wrappers have a style of their own:
 
-1. `<div class="rdt-showcase" markdown>`: a code block, a terminal session or a pair of
-   screenshots (`{ .only-light }` and `{ .only-dark }` after the images).
-2. `<div class="rdt-install" markdown>`: content tabs, at most four, or a single code block.
-3. `## Features`: grid cards, at most four, each a bold title and one or two sentences. The
-   titles must match the README's feature bullets.
-4. Anything else the project wants to show.
+| Wrapper | Holds |
+| --- | --- |
+| `<div class="rdt-showcase" markdown>` | A code block, a terminal session, a small table, or a screenshot for each scheme (`{ .only-light }` and `{ .only-dark }` after the images) |
+| `<div class="rdt-install" markdown>` | Content tabs, at most four, or a single code block |
+| `<div class="rdt-pair" markdown>` | Two blocks side by side, such as a before and an after |
+| `<div class="rdt-gallery" markdown>` | One paragraph per screen: the light image, the dark image, a caption |
+| `<div class="grid cards" markdown>` | Three to six cards, each a bold title and one or two sentences. Each title must be one of the README's feature bullets |
+
+Headings, lists and tables need no wrapper.
+
+What directly follows the hero sets the layout on wide screens:
+
+| After the hero | Layout |
+| --- | --- |
+| A showcase | It stands beside the hero, and an install block right after it goes under the hero |
+| An install block | The hero and the install block are centred |
+| Anything else | One left-aligned column |
+
+Everywhere else, a section stays where it is written, at full width.
