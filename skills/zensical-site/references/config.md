@@ -38,7 +38,7 @@ the version the template was built with.
 | `site_description` | The homepage tagline, and the page description for search engines. |
 | `repo_url`, `edit_uri` | The repository link in the header. `edit_uri` names the default branch: check it (`git symbolic-ref refs/remotes/origin/HEAD`; without a remote, the branch the history is on, confirmed with the user) instead of assuming `main`. |
 | `exclude_docs` | Always `internal/`: maintainer pages in `docs/internal/` are never published (repo-docs' publication policy). gitignore syntax, one pattern per line. |
-| `extra_css` | `stylesheets/home.css` (the landing page, as shipped) and `stylesheets/brand.css` (the project's colour). |
+| `extra_css` | `stylesheets/home.css` (the landing page and the light and dark image classes, as shipped) and `stylesheets/brand.css` (the project's colour). |
 | `nav` | Omit it to build the navigation from folders. Write it when the order matters. A page left out of an explicit `nav` is still built, with no warning; `docstool check` reports it as an orphan. |
 
 Zensical also skips dotfiles, dot-directories and a top-level `templates/` directory.

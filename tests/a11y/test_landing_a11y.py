@@ -368,6 +368,28 @@ def test_only_the_shown_screenshot_is_a_link(browser: Browser, served: dict[str,
     page.wait_for_url(f"**/assets/screenshot-{scheme}.svg*")
 
 
+@pytest.mark.parametrize("marker", ["class", "fragment"])
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_screenshot_pair_follows_the_scheme_outside_the_homepage(browser: Browser, served: dict[str, str], scheme: str, marker: str) -> None:
+    page = open_page(browser, served["gtk-app"] + "guide/", color_scheme=scheme)
+    assert not present(page, ".rdt-home")
+    links = page.locator("article .glightbox")
+    assert links.count() == 2
+    if marker == "fragment":
+        page.locator("article .glightbox > img").evaluate_all(
+            """(els) => els.forEach((el) => {
+              const name = el.classList.contains('only-light') ? 'only-light' : 'only-dark';
+              el.classList.remove(name);
+              el.setAttribute('src', el.getAttribute('src') + '#' + name);
+            })"""
+        )
+    shown = "(els) => els.filter((el) => getComputedStyle(el.querySelector('img')).display !== 'none').map((el) => el.href)"
+    focusable = "(els) => els.filter((el) => { el.focus(); return document.activeElement === el; }).map((el) => el.href)"
+    for probe in (shown, focusable):
+        hrefs = links.evaluate_all(probe)
+        assert [href.rsplit("/", 1)[1] for href in hrefs] == [f"search-{scheme}.svg"]
+
+
 def test_arrow_keys_switch_install_tabs(browser: Browser, served: dict[str, str]) -> None:
     page = open_page(browser, served["cli"])
     page.locator(".rdt-install .tabbed-set > input").first.focus()

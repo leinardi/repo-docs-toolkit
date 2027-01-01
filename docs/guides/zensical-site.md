@@ -52,6 +52,19 @@ python3 -I <skill-dir>/scripts/docstool.py check
 python3 -I <skill-dir>/scripts/docstool.py contrast '#0f766e' --slate '#5eead4'
 ```
 
+## Screenshots
+
+When your project has a light and a dark theme, the skill takes each screenshot in both, with the
+same content, and marks the pair so that the page shows the one that matches the reader's choice:
+
+```markdown
+![Main window](assets/main-light.png){ .only-light }
+![Main window, dark style](assets/main-dark.png){ .only-dark }
+```
+
+A project with one theme gets one image, without a marker. When the skill cannot run the project, it
+asks you for the missing image.
+
 ## The landing page
 
 The landing page starts with a short brief: who the project is for, its main job, what they would
@@ -74,11 +87,13 @@ The skill's references cover the details:
 [config][zensical-site-config],
 [migrate][zensical-site-migrate],
 [deploy][zensical-site-deploy],
-[upgrade and audit][zensical-site-upgrade-and-audit] and
+[upgrade and audit][zensical-site-upgrade-and-audit],
+[screenshots][zensical-site-screenshots] and
 [landing page][zensical-site-landing-page].
 
 [zensical-site-config]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/config.md
 [zensical-site-migrate]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/migrate.md
 [zensical-site-deploy]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/deploy.md
 [zensical-site-upgrade-and-audit]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/upgrade-and-audit.md
+[zensical-site-screenshots]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/screenshots.md
 [zensical-site-landing-page]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/landing-page.md
