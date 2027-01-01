@@ -50,7 +50,7 @@ GIT_ENV = {
     "GIT_COMMITTER_EMAIL": "fixture@example.org",
     "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
     "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
-    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_GLOBAL": str(REPO_ROOT / "tests" / "gitconfig"),
     "GIT_CONFIG_SYSTEM": os.devnull,
 }
 
