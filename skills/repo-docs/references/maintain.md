@@ -58,6 +58,8 @@ does not state the detail).
 - Edit only the confirmed locations, plus likely ones the user agrees to.
 - Keep the page's structure, terminology and customisations (local notes, examples the owner
   added, ordering). Replace the stale fact, not the paragraph.
+- When the change affects an ASCII diagram, redraw it in Mermaid (writing-rules.md: Diagrams)
+  instead of patching the characters.
 - New facts pass the facts gate (evidence.md). A new flag documented from its definition cites the
   definition.
 - When the change is user-visible and no page covers it, propose where it goes before writing a

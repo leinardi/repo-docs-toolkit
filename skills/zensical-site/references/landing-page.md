@@ -93,7 +93,7 @@ has and in which order: first the main job, shown at work, then the biggest doub
 | Install | A short, real command exists. High on the page when trying it is cheap; lower when the reader has to be convinced first | `<div class="rdt-install" markdown>` |
 | Step-by-step example | The value shows over several steps, not in one output | A numbered list, each step with its real output |
 | Before and after | It replaces something the reader does by hand or with other code today | `<div class="rdt-pair" markdown>` around two blocks |
-| How it works | The doubt is about trust, safety or architecture | A short numbered list, or a diagram the project already has |
+| How it works | The doubt is about trust, safety or architecture | A short numbered list, or a diagram the project already has (in Mermaid or as an image, never ASCII art) |
 | Comparison | Readers already know an alternative, and every cell has a source | A table |
 | Gallery | A visual product with three or more screens that show different things, or one screen that supports a section lower on the page (a wide close-up is a plain image instead: the frame crops it) | `<div class="rdt-gallery" markdown>`, one paragraph per screen |
 | Limits | A wrong assumption would cost the reader time, money or data, and no other section can say it in passing | At most three lines: what it needs, what it does not do. The rest belongs in the docs |

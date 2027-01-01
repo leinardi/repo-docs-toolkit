@@ -124,7 +124,9 @@ them in that order and keep one report.
    ([reader-questions.md](references/reader-questions.md)); the page answers them or says where the
    answer is.
 4. Collect every fact from the four sources and note its `path:line`.
-5. Write in the house style, following [writing-rules.md](references/writing-rules.md).
+5. Write in the house style, following [writing-rules.md](references/writing-rules.md). Draw
+   diagrams in Mermaid, never in ASCII art, even when the existing docs use it, unless the user or a
+   written style guide asks for another format.
 6. Run `docstool check --scope docs` and `docstool drift --scope docs --paths`, fix what they
    find in your text, then run the repository's own doc checks.
 7. Report the pages written, the source behind each fact, the remaining `TODO(verify)` markers,

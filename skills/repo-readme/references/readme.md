@@ -141,6 +141,8 @@ the Installation section:
   paths can break there. Use absolute
   `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/...` URLs. `docstool readme` infers
   this from the manifest; pass `--registry` when you know.
+- A diagram is a `mermaid` fence, never ASCII art. Most diagrams belong in the docs; when the README is
+  also a package page, check that the registry renders Mermaid, or link to the docs instead.
 
 ## Links and anchors
 
