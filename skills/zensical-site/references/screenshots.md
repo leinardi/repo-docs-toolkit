@@ -48,6 +48,9 @@ page. In a copy from an older version of this skill they work on the homepage on
 both images show: replace it first
 ([upgrade-and-audit.md](upgrade-and-audit.md), "Refresh the landing page files").
 
+An image that is itself a link keeps its marker on the image, inside the link, with no text beside it:
+`home.css` hides the whole link together with its image.
+
 A site without `home.css` uses the theme's own marker, at the end of the address:
 
 ```markdown

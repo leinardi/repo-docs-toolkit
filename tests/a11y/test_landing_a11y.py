@@ -368,7 +368,7 @@ def test_only_the_shown_screenshot_is_a_link(browser: Browser, served: dict[str,
     page.wait_for_url(f"**/assets/screenshot-{scheme}.svg*")
 
 
-@pytest.mark.parametrize("marker", ["class", "fragment"])
+@pytest.mark.parametrize("marker", ["class", "fragment", "plain link"])
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_screenshot_pair_follows_the_scheme_outside_the_homepage(browser: Browser, served: dict[str, str], scheme: str, marker: str) -> None:
     page = open_page(browser, served["gtk-app"] + "guide/", color_scheme=scheme)
@@ -383,6 +383,9 @@ def test_screenshot_pair_follows_the_scheme_outside_the_homepage(browser: Browse
               el.setAttribute('src', el.getAttribute('src') + '#' + name);
             })"""
         )
+    links = page.locator("article a:has(> img)")
+    if marker == "plain link":  # a site without the glightbox plugin, where the link is written in Markdown
+        links.evaluate_all("(els) => els.forEach((el) => el.classList.remove('glightbox'))")
     shown = "(els) => els.filter((el) => getComputedStyle(el.querySelector('img')).display !== 'none').map((el) => el.href)"
     focusable = "(els) => els.filter((el) => { el.focus(); return document.activeElement === el; }).map((el) => el.href)"
     for probe in (shown, focusable):

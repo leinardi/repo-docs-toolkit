@@ -236,9 +236,10 @@ body:not([data-md-color-scheme="slate"]) .md-typeset img:is(.only-dark, [src$="#
   display: none;
 }
 
-/* Neither hides the other scheme's link, which would stay an unnamed tab stop. */
-[data-md-color-scheme="slate"] .md-typeset .glightbox:has(> img:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"])),
-body:not([data-md-color-scheme="slate"]) .md-typeset .glightbox:has(> img:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"])) {
+/* Neither hides the other scheme's link, which would stay an unnamed tab stop: the glightbox plugin's link, or one written
+   around the image in Markdown. */
+[data-md-color-scheme="slate"] .md-typeset a:has(> img:only-child:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"])),
+body:not([data-md-color-scheme="slate"]) .md-typeset a:has(> img:only-child:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"])) {
   display: none;
 }
 
