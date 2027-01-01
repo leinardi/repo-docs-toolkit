@@ -2,4 +2,4 @@
 # Python. Dev-only; the skills and docstool never need it. Lock with:
 #   uv pip compile --universal --generate-hashes --python-version 3.11 requirements/a11y.in -o requirements/a11y.txt
 # then download the browser with: python -m playwright install chromium
-playwright==1.65.2
+playwright==1.66.1
