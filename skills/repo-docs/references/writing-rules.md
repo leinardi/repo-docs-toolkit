@@ -77,6 +77,10 @@ flowchart TB
   reports `extension-missing`, and you propose adding the fence. When the config sets no
   `markdown_extensions`, add nothing: a list with only that entry turns off admonitions, tabs and
   task lists, and a strict build does not notice.
+- On a site that another generator builds (MkDocs, Docusaurus, Sphinx), confirm in its config or in a
+  page that already has a diagram that it renders Mermaid. MkDocs does not by default, even when
+  `mkdocs.yml` sets no `markdown_extensions`. When the site does not render it, propose the setup
+  before you add or redraw a diagram.
 - Text stays text when it does not show relations between boxes: directory trees, program output,
   the layout of a user interface (window, page or terminal mockups), byte or bit layouts, and any
   drawing whose meaning is position or scale, such as a pinout or a plot. A diagram inside a source
