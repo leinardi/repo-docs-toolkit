@@ -43,7 +43,8 @@ Every section is optional. These wrappers have a style of their own:
 | `<div class="rdt-gallery" markdown>` | One paragraph per screen: the light image, the dark image, a caption |
 | `<div class="grid cards" markdown>` | Three to six cards, each a bold title and one or two sentences. Each title must be one of the README's feature bullets |
 
-Headings, lists and tables need no wrapper.
+Headings, lists and tables need no wrapper. `{ .only-light }` and `{ .only-dark }` also work on the
+site's other pages.
 
 What directly follows the hero sets the layout on wide screens:
 

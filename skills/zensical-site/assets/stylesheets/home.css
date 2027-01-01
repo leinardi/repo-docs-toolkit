@@ -1,9 +1,10 @@
 /*
  * Landing page for Zensical 0.1.7 (repo-docs-toolkit "Minimal Developer Showcase").
  *
- * Use this file as is, listed in extra_css. Every rule is scoped to .rdt-home (the wrapper that
- * overrides/home.html renders) or to .md-main:has(.rdt-home), so it styles the homepage only and
- * stops applying when instant navigation leaves it. The one accent is the theme's: the palette's
+ * Use this file as is, listed in extra_css. Its rules style the homepage only (.rdt-home, the wrapper
+ * that overrides/home.html renders, and the .rdt-* blocks inside it) and stop applying when instant
+ * navigation leaves it. The one exception is the pair of rules for .only-light and .only-dark images,
+ * which work on every page. The one accent is the theme's: the palette's
  * primary colour, or --md-primary-fg-color set in the project's own stylesheet.
  *
  * Sizes are in rem at Zensical's 20px root font size: 2rem is 40px. The page keeps the theme's
@@ -228,16 +229,17 @@
   border-radius: 0.6rem;
 }
 
-/* One screenshot per scheme, in a showcase or a gallery: `{ .only-light }` or `{ .only-dark }` after the image. The theme itself
+/* One screenshot per scheme, on any page: `{ .only-light }` or `{ .only-dark }` after the image. The theme itself
    hides only an image whose address ends in #only-light or #only-dark, which link checkers reject. */
-[data-md-color-scheme="slate"] .md-typeset .rdt-home img:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"]),
-body:not([data-md-color-scheme="slate"]) .md-typeset .rdt-home img:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"]) {
+[data-md-color-scheme="slate"] .md-typeset img:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"]),
+body:not([data-md-color-scheme="slate"]) .md-typeset img:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"]) {
   display: none;
 }
 
-/* Neither hides the other scheme's link, which would stay an unnamed tab stop. */
-[data-md-color-scheme="slate"] .rdt-home .glightbox:has(> img:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"])),
-body:not([data-md-color-scheme="slate"]) .rdt-home .glightbox:has(> img:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"])) {
+/* Neither hides the other scheme's link, which would stay an unnamed tab stop: the glightbox plugin's link, or one written
+   around the image in Markdown. */
+[data-md-color-scheme="slate"] .md-typeset a:has(> img:only-child:is(.only-light, [src$="#only-light"], [src$="#gh-light-mode-only"])),
+body:not([data-md-color-scheme="slate"]) .md-typeset a:has(> img:only-child:is(.only-dark, [src$="#only-dark"], [src$="#gh-dark-mode-only"])) {
   display: none;
 }
 

@@ -170,7 +170,7 @@ def test_other_pages_have_no_hero(landing_sites: dict[str, Path], name: str) -> 
     for path in pages:
         page = Page(path)
         assert not page.with_class("rdt-home"), path
-        # The stylesheet is site-wide, but every rule in it is scoped to the homepage wrapper.
+        # The stylesheet is site-wide, but its layout rules are scoped to the homepage wrapper.
         assert any(tag == "h1" for tag, _ in page.tags), path
 
 

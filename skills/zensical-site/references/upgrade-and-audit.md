@@ -162,7 +162,8 @@ the finding.
 
 A site holds its own copies of `home.html` and `home.css`, so an update of this skill does not change
 them. Refresh them when the page needs something the copy lacks (three, five or six cards, an install
-block lower on the page, a gallery, a pair), or when an audit finds them out of date:
+block lower on the page, a gallery, a pair, light and dark screenshots on a page other than the
+homepage), or when an audit finds them out of date:
 
 1. Compare the copies with the shipped files; no output means they are current:
 
@@ -189,6 +190,7 @@ can change like this. Tell the owner which rows apply before you replace the fil
 | An install block right after the hero, with a showcase below it | The hero and the install block are centred, the showcase is below them |
 | Neither right after the hero | The hero is left-aligned instead of centred |
 | Three, five or six cards | Rows without gaps: 3, 3 + 2 or 3 + 3 on wide screens; an odd last card takes the row on medium ones |
+| Images marked `.only-light` and `.only-dark`, on any page | Only the one that matches the scheme shows; older copies did this on the homepage only, or not at all |
 | Text between the sections | Paragraphs and lists get a readable line length; images, code, tables and a paragraph with an `align` attribute do not |
 
 ## Changes to watch

@@ -31,6 +31,7 @@ what a reader does; general style is the repository's own, found with the probes
 | W14 | Do not promise what the code does not enforce ("safe", "always", "guaranteed") | It becomes a false claim |
 | W15 | Mark unknowns as `TODO(verify: ...)`, never paper over them | See evidence.md |
 | W16 | Draw diagrams of boxes and arrows in Mermaid, never in ASCII or box-drawing characters (see Diagrams) | Text art falls out of line at the first rename, and then shows wrong relations |
+| W17 | Take a screenshot in both the light and the dark theme when the project has both and the docs are a site with a theme toggle; the zensical-site skill's screenshots reference has the markup | One image looks wrong in the other scheme |
 
 ## Commands and code
 

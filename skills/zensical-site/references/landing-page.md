@@ -28,8 +28,9 @@ configured through front matter and one colour; its template and stylesheet are 
 | `docs/index.md`, written in Step 4 | `docs/index.md` | Yes: it is the content |
 
 `home.html` overrides only the content block, so the header, search, navigation tabs and palette
-toggle stay the theme's. Every rule in `home.css` is scoped to the homepage wrapper
-(`.rdt-home`), so other pages are untouched, including after instant navigation. Both files need
+toggle stay the theme's. The rules in `home.css` style only the homepage
+(`.rdt-home`), including after instant navigation; the one exception is the `.only-light` and
+`.only-dark` image classes, which work on every page. Both files need
 `custom_dir = "overrides"` and the two `extra_css` entries from `assets/zensical.toml`
 ([config.md](config.md)).
 
@@ -150,7 +151,7 @@ facts gate applies):
   secondary (GitHub, the guide or the API reference); a link to live proof may be one more.
   Each `link` is a page path relative to the site root (`getting-started/`) or a full URL.
 - **Showcase**: real output. A terminal session is copied from a real run, a screenshot is of
-  the real app, a code example runs against the current API, a table holds at most three columns and
+  the real app, in both themes when it has them ([screenshots.md](screenshots.md)), a code example runs against the current API, a table holds at most three columns and
   five rows of real values. Never draw a mock-up. Where the
   proof comes from stays in the brief ("Sell it, truthfully" below). Check in the code that the
   product can reach the state a demo screen shows: fixtures can show an action that the product
@@ -329,7 +330,8 @@ home:
 ---
 ```
 
-Screenshots for both schemes are one image each, marked with a class `home.css` reads:
+Take screenshots in the light and the dark theme when the project has both
+([screenshots.md](screenshots.md)): one image each, marked with a class `home.css` reads:
 
 ```markdown
 ![Main window](assets/shot-light.png){ .only-light }
@@ -339,8 +341,6 @@ Screenshots for both schemes are one image each, marked with a class `home.css` 
 The classes need the current `home.css`: on a site whose copy has no `img.only-light` rule, replace
 that copy with the shipped file first, or both images show. The theme's own marker, `#only-light` or
 `#only-dark` at the end of the address, works too, but link checkers read it as a broken fragment.
-Outside the landing page only the theme's marker works.
-
 Every image needs alt text; the logo's is empty because the name follows it. The template's
 `glightbox` plugin opens a screenshot full size on a click ([config.md](config.md)), so use the
 original resolution, not a thumbnail.

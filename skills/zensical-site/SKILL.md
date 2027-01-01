@@ -76,7 +76,9 @@ result they qualify is "partially verified", whatever the exit code.
    goes to `<scratch>`; never run `zensical build` by hand in the repository, which writes
    `site/` there. Never commit, push or open a pull request unless the user asked for that step:
    leave the changes in the work tree and say what changed.
-8. **Switch only after a side-by-side check.** The old generator and deployment stay until the
+8. **Screenshots follow the theme.** Take them in light and dark when the project has both, and mark
+   the pair so that the site shows the one that matches ([screenshots.md](references/screenshots.md)).
+9. **Switch only after a side-by-side check.** The old generator and deployment stay until the
    Zensical build passes the URL baseline and the user agrees.
 
 ## What the user wants
@@ -86,6 +88,7 @@ result they qualify is "partially verified", whatever the exit code.
 | A new site for a repository | [config.md](references/config.md), [landing-page.md](references/landing-page.md), [deploy.md](references/deploy.md) | New site |
 | Move from MkDocs or Material, or turn `docs/` into a site | [migrate.md](references/migrate.md) | Migrate |
 | A homepage for an existing site | [landing-page.md](references/landing-page.md) | Landing page |
+| Screenshots on any page | [screenshots.md](references/screenshots.md) | — |
 | Publish on GitHub Pages, or replace `gh-deploy` | [deploy.md](references/deploy.md) | — |
 | Is the site set up well? A new Zensical version? | [upgrade-and-audit.md](references/upgrade-and-audit.md) | — |
 
