@@ -1,0 +1,5 @@
+# The global git config of every fixture repository (GIT_ENV in conftest.py).
+# After a commit, merge or fetch, git starts "git maintenance run --auto" in the background. Its
+# .git/objects/maintenance.lock comes and goes while a test compares .git before and after a command.
+[maintenance]
+	auto = false
