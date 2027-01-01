@@ -3,3 +3,6 @@
 # .git/objects/maintenance.lock comes and goes while a test compares .git before and after a command.
 [maintenance]
 	auto = false
+# The receiving side of a push: older git versions run "git gc --auto" there, whatever maintenance.auto says.
+[receive]
+	autogc = false
