@@ -96,7 +96,11 @@ Findings in special places:
 | Lifecycle | Pages the inventory hints are records (ticked checklists, dated status, plans) but read as current |
 | Publication | Published pages that fail the test in publication-policy.md |
 
-Style findings are reported only when they mislead (writing-rules.md W1 to W15).
+Style findings are reported only when they mislead (writing-rules.md W1 to W15). The exception is
+W16: outside records, report each diagram of boxes and arrows drawn in ASCII or box-drawing
+characters as P3, or higher when it is misaligned or wrong, with a Mermaid version proposed. Read
+the Diagrams section of [writing-rules.md](writing-rules.md) first: mockups, directory trees and the
+other blocks it keeps as text are not findings.
 
 ## Step 4: the report
 

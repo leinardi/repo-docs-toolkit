@@ -7,6 +7,7 @@ what a reader does; general style is the repository's own, found with the probes
 
 - Rules that change meaning
 - Commands and code
+- Diagrams
 - Local style probes
 - What not to do
 
@@ -29,6 +30,7 @@ what a reader does; general style is the repository's own, found with the probes
 | W13 | Quote UI labels and messages exactly, in the case the program uses | Readers search for the exact text |
 | W14 | Do not promise what the code does not enforce ("safe", "always", "guaranteed") | It becomes a false claim |
 | W15 | Mark unknowns as `TODO(verify: ...)`, never paper over them | See evidence.md |
+| W16 | Draw diagrams of boxes and arrows in Mermaid, never in ASCII or box-drawing characters (see Diagrams) | Text art falls out of line at the first rename, and then shows wrong relations |
 
 ## Commands and code
 
@@ -43,6 +45,47 @@ what a reader does; general style is the repository's own, found with the probes
 - Code blocks are byte-exact copies of the repository file or the program's output when they claim
   to be one. When a block shows a file the repository has, prefer including it with the site's
   snippet syntax over pasting a copy that will drift.
+
+## Diagrams
+
+Write every new diagram (architecture, data flow, sequence, states, entities) as a `mermaid`
+fence. GitHub renders it in Markdown files, and a Zensical site does with its default
+`markdown_extensions`:
+
+````markdown
+```mermaid
+flowchart TB
+    app["<b>app</b><br>views, settings"]
+    engine["<b>engine</b><br>scheduler, records"]
+    app -- commands --> engine
+    engine -- events --> app
+```
+````
+
+- ASCII diagrams already in the docs are not a house style to match. When your task changes what one
+  shows, redraw it in Mermaid; otherwise leave it and name it in the report.
+- A redraw keeps every box, label, arrow and arrow direction that the change does not affect, and the
+  report lists what was added, removed or corrected. Each box and arrow is a claim, like a sentence:
+  check it against the code.
+- Prefer flowchart, sequence, class, state and entity-relationship diagrams: Zensical themes only
+  these. Set no colours of your own, so that the light and dark schemes both work.
+- Put labels in double quotes when they hold punctuation such as `(`, `:` or `/`.
+- Say in the text next to the diagram what the reader should take from it.
+- Before you add the first one to a Zensical site, read its config. An explicit
+  `markdown_extensions` replaces the defaults, so it must list `pymdownx.superfences` with the
+  `mermaid` custom fence, or readers see the source; `docstool site-audit` (zensical-site skill)
+  reports `extension-missing`, and you propose adding the fence. When the config sets no
+  `markdown_extensions`, add nothing: a list with only that entry turns off admonitions, tabs and
+  task lists, and a strict build does not notice.
+- On a site that another generator builds (MkDocs, Docusaurus, Sphinx), confirm in its config or in a
+  page that already has a diagram that it renders Mermaid. MkDocs does not by default, even when
+  `mkdocs.yml` sets no `markdown_extensions`. When the site does not render it, propose the setup
+  before you add or redraw a diagram.
+- Text stays text when it does not show relations between boxes: directory trees, program output,
+  the layout of a user interface (window, page or terminal mockups), byte or bit layouts, and any
+  drawing whose meaning is position or scale, such as a pinout or a plot. A diagram inside a source
+  comment, or in a file whose reader shows no Mermaid, stays as it is too.
+- When a written style guide or the user asks for another format, use that one.
 
 ## Local style probes
 

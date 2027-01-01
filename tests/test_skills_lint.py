@@ -248,3 +248,31 @@ def test_the_reader_questions_check_is_part_of_author_and_audit() -> None:
         "Who can answer",
         "Proposed place",
     ]
+
+
+def test_diagrams_are_drawn_in_mermaid_in_every_mode_that_writes_or_audits() -> None:
+    skill = SKILLS_DIR / "repo-docs"
+    body = (skill / "SKILL.md").read_text(encoding="utf-8")
+    author = body.split("### Author\n", 1)[1].split("\n### ", 1)[0]
+    assert "Mermaid" in author
+    references = skill / "references"
+    for name in ("audit.md", "maintain.md"):
+        assert "Mermaid" in (references / name).read_text(encoding="utf-8"), f"{name} does not name the diagram format"
+    rules = (references / "writing-rules.md").read_text(encoding="utf-8")
+    section = rules.split("\n## Diagrams\n", 1)[1].split("\n## ", 1)[0]
+    assert "\n```mermaid\n" in section
+    for kept in ("directory trees", "program output", "mockups", "byte or bit layouts"):
+        assert kept in section, f"the Diagrams section no longer keeps {kept} as text"
+    assert "[writing-rules.md](writing-rules.md)" in (references / "audit.md").read_text(encoding="utf-8")
+
+
+def test_shipped_text_draws_no_ascii_diagrams() -> None:
+    # Agents copy the shape of what they read. Directory trees are text, so only boxes count.
+    box = re.compile(r"\+-{3,}|-{3,}\+|[┌┐┘╔╗╚╝╭╮╰╯]")
+    drawn = [
+        f"{md.relative_to(SKILLS_DIR)}:{number}"
+        for md in sorted(SKILLS_DIR.rglob("*.md"))
+        for number, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1)
+        if box.search(line)
+    ]
+    assert drawn == []
