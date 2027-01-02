@@ -87,6 +87,7 @@ until Zensical's own parser ships (D). What the test build showed (V):
 | Missing anchor, other page or same page | Warning "anchor does not exist" |
 | Broken Markdown image path | Warning "image does not exist" since 0.1.6; not reported before |
 | Broken raw HTML `<img>`, or an image `exclude_docs` hides | Not reported (0.1.7) |
+| Raw HTML `<video>`: missing `src`, `poster` or `<track src>` | Not reported. `src` is rewritten for the page's directory, `poster` is not (0.1.7); since 0.1.8 both are (#1273, built with both versions, January 2027) |
 | External URLs | Not checked |
 | Unknown top-level key | Python `UserWarning`; fatal under `--strict` |
 | Missing `extra_css` file | Not reported, even under `--strict` (P0 spike) |

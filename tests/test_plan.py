@@ -725,6 +725,30 @@ def test_rewrites_and_promotion_respect_fence_length_and_character() -> None:
     assert "[y](b.md)" in rewritten
 
 
+@pytest.mark.parametrize(
+    ("version", "before", "after"),
+    [("0.1.7", "../assets/logo.png", "../../assets/logo.png"), ("0.1.8", "assets/logo.png", "../assets/logo.png")],
+)
+def test_a_moved_page_keeps_its_video_and_its_poster(tmp_path: Path, version: str, before: str, after: str) -> None:
+    # src starts at the source file; before Zensical 0.1.8 poster starts at the page's address
+    repo = make_repo("clean", tmp_path)
+    (repo / "requirements-docs.txt").write_text(f"zensical=={version}\n", encoding="utf-8")
+    (repo / "docs" / "assets" / "demo.mp4").write_text("mp4", encoding="utf-8")
+    page = '# Clip\n\n<video controls poster="{poster}"\n  src="{src}"></video>\n'
+    (repo / "docs" / "clip.md").write_text(page.format(poster=before, src="assets/demo.mp4"), encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "video")
+    keep = ["docs/index.md", "docs/guide.md", "docs/reference.md", "docs/internal/"]
+    write_plan(repo, {"move": [{"from": "docs/clip.md", "to": "docs/tour/clip.md"}], "keep": [{"paths": keep}]}, ["docs/clip.md"])
+    approve(repo)
+    code, report = docstool_json(repo, "plan", "apply", "--write")
+    assert code == 0, report["findings"]
+    moved = (repo / "docs" / "tour" / "clip.md").read_text(encoding="utf-8")
+    assert moved == page.format(poster=after, src="../assets/demo.mp4")
+    _, report = docstool_json(repo, "check")
+    assert not [f for f in report["findings"] if f["check"].startswith("broken-")]
+
+
 def test_text_dry_run_lists_operations_and_verify_names_the_unchecked_urls(tmp_path: Path) -> None:
     repo = messy(tmp_path)
     result = run_script(DOCSTOOL, "plan", "apply", "--root", str(repo))

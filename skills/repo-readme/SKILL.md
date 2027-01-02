@@ -88,7 +88,9 @@ python3 -I <skill-dir>/scripts/docstool.py <command> --root <repo>
 3. **Edit or rewrite** (gate R1). An existing README with real content gets an incremental edit
    toward the rules; a rewrite starts from [readme-templates.md](references/readme-templates.md).
 4. **Draft** following [readme.md](references/readme.md), every placeholder filled from the source
-   the templates name.
+   the templates name. For an application, look for a promo video before choosing the visual
+   ([readme.md](references/readme.md), "A promo video"; the details are in the zensical-site skill's
+   video reference). Never upload one on your own.
 5. **Check**, with `--home` only when `docs/index.md` exists (without it the run exits 3):
 
    ```sh

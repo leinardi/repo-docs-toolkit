@@ -37,7 +37,7 @@ Every section is optional. These wrappers have a style of their own:
 
 | Wrapper | Holds |
 | --- | --- |
-| `<div class="rdt-showcase" markdown>` | A code block, a terminal session, a small table, or a screenshot for each scheme (`{ .only-light }` and `{ .only-dark }` after the images) |
+| `<div class="rdt-showcase" markdown>` | A code block, a terminal session, a small table, a `<video>` with a poster, or a screenshot for each scheme (`{ .only-light }` and `{ .only-dark }` after the images) |
 | `<div class="rdt-install" markdown>` | Content tabs, at most four, or a single code block |
 | `<div class="rdt-pair" markdown>` | Two blocks side by side, such as a before and an after |
 | `<div class="rdt-gallery" markdown>` | One paragraph per screen: the light image, the dark image, a caption |

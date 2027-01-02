@@ -143,6 +143,21 @@ def test_bullets_inside_a_card_are_not_cards(tmp_path: Path) -> None:
     assert report["data"]["home"]["features"] == ["Plain files", "Safe to sync", "No account"]
 
 
+def test_a_promo_video_in_place_of_the_screenshot_is_clean(tmp_path: Path) -> None:
+    # the markup of readme.md, "A promo video"
+    repo = example_repo("gtk-app", tmp_path)
+    readme = repo / "README.md"
+    reference = (SKILLS_DIR / "repo-readme" / "references" / "readme.md").read_text(encoding="utf-8")
+    section = reference.split("\n## A promo video\n", 1)[1].split("\n## ", 1)[0]
+    block = re.search(r"^```markdown\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+    assert block
+    text, count = re.subn(r'<p align="center">\n  <picture>.*?</p>\n', lambda _: block.group(1), readme.read_text(encoding="utf-8"), flags=re.DOTALL)
+    assert count == 1 and "screenshot" not in text
+    readme.write_text(text, encoding="utf-8")
+    code, report = readme_report(repo)
+    assert code == 0, report["findings"]
+
+
 @pytest.mark.parametrize("name", LANDING_EXAMPLES)
 def test_example_readme_names_no_missing_command(name: str, tmp_path: Path) -> None:
     _, report = docstool_json(example_repo(name, tmp_path), "drift", "--scope", "repo")

@@ -65,6 +65,25 @@ same content, and marks the pair so that the page shows the one that matches the
 A project with one theme gets one image, without a marker. When the skill cannot run the project, it
 asks you for the missing image.
 
+## A promo video
+
+A published promo video of an application can take the place of the main screenshot on the landing
+page. One video serves both themes. The skill writes it with a poster image and without autoplay, so
+the page asks the video's host for nothing until a visitor presses play:
+
+```html
+<div class="rdt-showcase" markdown>
+
+<video controls playsinline preload="none" width="1920" height="1080" poster="assets/promo-poster.jpg"
+  aria-label="A tour of the app, with music"
+  src="https://github.com/user-attachments/assets/<uuid>"></video>
+
+</div>
+```
+
+Uploading makes the file public, so the skill asks you first. `docstool check` reports a poster, a
+video or a captions file that is missing from the repository, which the strict build does not.
+
 ## The landing page
 
 The landing page starts with a short brief: who the project is for, its main job, what they would
@@ -88,7 +107,8 @@ The skill's references cover the details:
 [migrate][zensical-site-migrate],
 [deploy][zensical-site-deploy],
 [upgrade and audit][zensical-site-upgrade-and-audit],
-[screenshots][zensical-site-screenshots] and
+[screenshots][zensical-site-screenshots],
+[video][zensical-site-video] and
 [landing page][zensical-site-landing-page].
 
 [zensical-site-config]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/config.md
@@ -96,4 +116,5 @@ The skill's references cover the details:
 [zensical-site-deploy]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/deploy.md
 [zensical-site-upgrade-and-audit]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/upgrade-and-audit.md
 [zensical-site-screenshots]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/screenshots.md
+[zensical-site-video]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/video.md
 [zensical-site-landing-page]: https://github.com/leinardi/repo-docs-toolkit/blob/main/skills/zensical-site/references/landing-page.md

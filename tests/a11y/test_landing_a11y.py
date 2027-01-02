@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import LANDING_EXAMPLES, require_or_skip
+from conftest import LANDING_EXAMPLES, LANDING_PAGES, VIDEO_PAGE, require_or_skip
 
 try:
     from playwright.sync_api import Browser, Page, sync_playwright
@@ -281,7 +281,7 @@ def test_graphics_and_states_contrast(browser: Browser, served: dict[str, str], 
     assert not failures, failures
 
 
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_keyboard_reaches_everything_in_order_with_a_visible_focus(browser: Browser, served: dict[str, str], name: str) -> None:
     page = open_page(browser, served[name])
     seen: list[dict[str, Any]] = []
@@ -413,15 +413,21 @@ def test_reduced_motion_stops_the_animation(browser: Browser, served: dict[str, 
 
 
 # The real proof each example leads with, and what else it shows.
-PROOF = {"cli": (".rdt-home > ol pre",), "gtk-app": (".rdt-showcase img:visible",), "library": (".rdt-pair pre",)}
+PROOF = {
+    "cli": (".rdt-home > ol pre",),
+    "gtk-app": (".rdt-showcase img:visible",),
+    "library": (".rdt-pair pre",),
+    VIDEO_PAGE: (".rdt-showcase video",),
+}
 AFTER_PROOF = {
     "cli": (".rdt-home > ul > li", ".rdt-install pre"),
     "gtk-app": (".rdt-gallery img:visible", ".rdt-home .grid.cards li"),
     "library": (".rdt-home > ol > li", ".rdt-home table", ".rdt-home > ul a"),
+    VIDEO_PAGE: (".rdt-gallery img:visible", ".rdt-home .grid.cards li"),
 }
 
 
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_works_without_javascript(browser: Browser, served: dict[str, str], name: str) -> None:
     page = open_page(browser, served[name], java_script_enabled=False)
     for selector in (".rdt-hero__name", ".rdt-hero__tagline", ".rdt-hero__actions a", *PROOF[name], *AFTER_PROOF[name]):
@@ -527,7 +533,7 @@ def test_a_showcase_right_after_the_hero_stands_beside_it_on_wide_screens(browse
 
 
 @pytest.mark.parametrize("width", [1440, 768, 390])
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_tab_moves_through_the_sections_in_page_order(browser: Browser, served: dict[str, str], name: str, width: int) -> None:
     page = open_page(browser, served[name], viewport={"width": width, "height": 900})
     visited: list[int] = []
@@ -547,7 +553,7 @@ def test_tab_moves_through_the_sections_in_page_order(browser: Browser, served: 
     assert visited == sorted(visited), visited
 
 
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_the_proof_is_on_the_first_screen(browser: Browser, served: dict[str, str], name: str) -> None:
     page = open_page(browser, served[name], viewport={"width": 1440, "height": 900})
     box = page.locator(PROOF[name][0]).first.bounding_box()
@@ -616,6 +622,43 @@ def test_a_gallery_without_the_lightbox_hides_the_theme_marked_scheme(browser: B
     assert shown == [f"only-{scheme}"] * 3
 
 
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_a_showcase_video_is_framed_like_a_showcase_screenshot(browser: Browser, served: dict[str, str], scheme: str) -> None:
+    frame = "(el) => { const s = getComputedStyle(el); return [s.display, s.borderTopLeftRadius, s.boxShadow]; }"
+    screenshot = open_page(browser, served["gtk-app"], color_scheme=scheme).locator(".rdt-showcase img:visible").evaluate(frame)
+    assert screenshot[2] != "none"
+    for width in (1440, 768, 390):
+        page = open_page(browser, served[VIDEO_PAGE], color_scheme=scheme, viewport={"width": width, "height": 900})
+        video = page.locator(".rdt-showcase video")
+        assert video.evaluate(frame) == screenshot
+        # the full column, in the shape of the poster (8:5 here), which the browser prefers to the attributes'
+        box, column = video.bounding_box(), page.locator(".rdt-showcase").bounding_box()
+        assert box is not None and column is not None
+        assert abs(box["width"] - column["width"]) <= 1, (width, box, column)
+        assert abs(box["width"] / box["height"] - 8 / 5) < 0.02, (width, box)
+
+
+def test_a_showcase_video_has_a_name_a_focus_ring_and_asks_its_host_for_nothing(browser: Browser, served: dict[str, str]) -> None:
+    page = open_page(browser, served[VIDEO_PAGE])
+    video = page.locator(".rdt-showcase video")
+    assert video.get_attribute("aria-label")
+    # the shadow of the frame is no focus ring: the outline has to be there, in the ring colour
+    keyboard_focus(page, video)
+    assert video.evaluate("(el) => document.activeElement === el")
+    style, width, colour = video.evaluate(
+        "(el) => { const s = getComputedStyle(el); return [s.outlineStyle, parseFloat(s.outlineWidth), s.outlineColor]; }"
+    )
+    assert style == "solid" and width > 0
+    assert ring_ratio(page, colour)["ratio"] >= 3.0
+    # preload="none": the video's host hears from the page only when somebody plays it
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.reload(wait_until="load")
+    page.wait_for_timeout(500)
+    assert any(url.endswith("/screenshot-light.svg") for url in asked), asked
+    assert not [url for url in asked if url.startswith("https://github.com/")], asked
+
+
 def test_the_line_length_is_for_text_only(browser: Browser, served: dict[str, str]) -> None:
     page = open_page(browser, served["library"], viewport={"width": 1440, "height": 900})
     widths = page.evaluate(
@@ -635,7 +678,7 @@ def test_the_line_length_is_for_text_only(browser: Browser, served: dict[str, st
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_phone_width_has_no_overflow(browser: Browser, served: dict[str, str], name: str, scheme: str) -> None:
     page = open_page(browser, served[name], viewport={"width": 390, "height": 844}, color_scheme=scheme)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

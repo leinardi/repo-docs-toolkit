@@ -267,6 +267,65 @@ def test_out_refuses_to_write_through_a_symlink(tmp_path: Path) -> None:
     assert victim.read_text(encoding="utf-8") == "keep\n"
 
 
+VIDEO = '<div markdown>\n\n<video controls preload="none" poster="{poster}"\n  aria-label="Demo"\n  src="{src}"></video>\n\n</div>\n'
+
+
+def video_findings(repo: Path, rel: str, poster: str, src: str = "https://example.org/v.mp4") -> list[dict[str, Any]]:
+    write(repo, "docs/assets/poster.jpg", "jpg")
+    write(repo, rel, "# Video\n\n" + VIDEO.format(poster=poster, src=src))
+    _, report = docstool_json(repo, "check")
+    return [f for f in report["findings"] if f["file"] == rel and f["check"] != "orphan-page"]
+
+
+def test_a_missing_poster_and_a_missing_video_are_both_reported(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    found = video_findings(repo, "docs/guide.md", "gone.jpg", "assets/gone.mp4")
+    assert [(f["check"], f["severity"], f["line"]) for f in found] == [("broken-image", "P1", 5), ("broken-video", "P1", 5)]
+    assert "gone.jpg" in found[0]["message"]
+    assert "docs/assets/gone.mp4 does not exist" in found[1]["message"]
+
+
+def pin_zensical(repo: Path, version: str) -> None:
+    """A uv.lock that pins this version; only the parts docstool reads."""
+    package = ['name = "zensical"', f'version = "{version}"', 'source = { registry = "https://pypi.org/simple" }', 'sdist = { hash = "sha256:0" }']
+    write(repo, "tools/docs/uv.lock", "\n".join(["version = 1", "", "[[package]]", *package, ""]))
+
+
+def test_before_zensical_0_1_8_a_poster_is_resolved_from_the_page_address(tmp_path: Path) -> None:
+    # Zensical 0.1.7 rewrites src for the page's own directory and leaves poster as written, so the
+    # path that is right in the source is a 404 on every page that is not an index.
+    repo = make_repo("clean", tmp_path)
+    pin_zensical(repo, "0.1.7")
+    assert video_findings(repo, "docs/index.md", "assets/poster.jpg") == []
+    (finding,) = video_findings(repo, "docs/tour/page.md", "../assets/poster.jpg")
+    assert finding["check"] == "broken-image"
+    assert "before Zensical 0.1.8" in finding["message"]
+    assert "../../assets/poster.jpg" in finding["suggestion"]
+    assert video_findings(repo, "docs/tour/page.md", "../../assets/poster.jpg") == []
+    # an unpublished page is read in the repository, where the path starts at the file
+    assert video_findings(repo, "docs/internal/page.md", "../assets/poster.jpg") == []
+    # without directory URLs the page stays beside its source
+    config = (repo / "zensical.toml").read_text(encoding="utf-8")
+    write(repo, "zensical.toml", config.replace("[project]\n", "[project]\nuse_directory_urls = false\n", 1))
+    assert video_findings(repo, "docs/tour/page.md", "../assets/poster.jpg") == []
+
+
+@pytest.mark.parametrize("version", ["0.1.8", "0.2.0", None])
+def test_since_zensical_0_1_8_a_poster_is_resolved_like_src(tmp_path: Path, version: str | None) -> None:
+    repo = make_repo("clean", tmp_path)
+    if version:
+        pin_zensical(repo, version)
+    assert video_findings(repo, "docs/tour/page.md", "../assets/poster.jpg") == []
+    (finding,) = video_findings(repo, "docs/tour/page.md", "../../assets/poster.jpg")
+    assert finding["check"] == "broken-image"
+
+
+def test_an_exact_requirement_counts_as_the_pin_when_there_is_no_lock(tmp_path: Path) -> None:
+    repo = make_repo("clean", tmp_path)
+    write(repo, "requirements-docs.txt", "zensical==0.1.7\n")
+    assert [f["check"] for f in video_findings(repo, "docs/tour/page.md", "../assets/poster.jpg")] == ["broken-image"]
+
+
 def planned_repo(tmp_path: Path) -> Path:
     repo = make_repo("clean", tmp_path)
     (repo / "zensical.toml").unlink()

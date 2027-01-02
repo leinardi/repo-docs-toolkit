@@ -61,6 +61,8 @@ A site without `home.css` uses the theme's own marker, at the end of the address
 `.off-glb` matters only with the `glightbox` plugin: without it, the hidden image leaves an empty link
 that the Tab key still reaches. Some link checkers report the `#only-...` ending as a broken fragment.
 
+A promo video in place of the main screenshot is one file for both schemes: [video.md](video.md).
+
 GitHub knows neither marker and shows both images when somebody reads the page there.
 
 ## Check

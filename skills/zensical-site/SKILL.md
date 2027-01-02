@@ -45,7 +45,7 @@ result they qualify is "partially verified", whatever the exit code.
 | Command | Used for |
 | --- | --- |
 | `docstool site-audit` | Config faults: unsupported plugins, hooks, no-op features, missing extensions, slugify, lock, CI |
-| `docstool check` | Links, anchors, images, nav, orphans, `extra_css` paths; URL baselines with `--built` |
+| `docstool check` | Links, anchors, images, videos and their posters, nav, orphans, `extra_css` paths; URL baselines with `--built` |
 | `docstool site-build` | A strict, clean build into a fresh directory, stamped with its inputs |
 | `docstool contrast` | A brand colour against both schemes |
 | `docstool slug` | GitHub's and the site's anchor for a heading |
@@ -78,6 +78,8 @@ result they qualify is "partially verified", whatever the exit code.
    leave the changes in the work tree and say what changed.
 8. **Screenshots follow the theme.** Take them in light and dark when the project has both, and mark
    the pair so that the site shows the one that matches ([screenshots.md](references/screenshots.md)).
+   An application's published promo video replaces the main pair; never upload one on your own
+   ([video.md](references/video.md)).
 9. **Switch only after a side-by-side check.** The old generator and deployment stay until the
    Zensical build passes the URL baseline and the user agrees.
 
@@ -89,6 +91,7 @@ result they qualify is "partially verified", whatever the exit code.
 | Move from MkDocs or Material, or turn `docs/` into a site | [migrate.md](references/migrate.md) | Migrate |
 | A homepage for an existing site | [landing-page.md](references/landing-page.md) | Landing page |
 | Screenshots on any page | [screenshots.md](references/screenshots.md) | — |
+| A promo video on the homepage or in the README | [video.md](references/video.md) | — |
 | Publish on GitHub Pages, or replace `gh-deploy` | [deploy.md](references/deploy.md) | — |
 | Is the site set up well? A new Zensical version? | [upgrade-and-audit.md](references/upgrade-and-audit.md) | — |
 
