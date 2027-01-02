@@ -1048,7 +1048,8 @@ def _tag_addresses(tag: str, attrs: str) -> Iterator[tuple[str, str]]:
             continue
         value = match.group("value")[1:-1]
         if address.group(1) == "srcset":
-            yield from (("html-src", candidate.split()[0]) for candidate in value.split(",") if candidate.strip())
+            # as HTML reads it: an address ends at whitespace (trailing commas aside), its descriptor at the next comma
+            yield from (("html-src", url) for url in re.findall(r"[\s,]*(\S*[^\s,])[^,]*", value))
         elif address.group(1) == "src":
             video = tag.lower() in ("video", "track") or VIDEO_FILE_RE.search(value)
             yield ("html-video" if video else "html-src"), value

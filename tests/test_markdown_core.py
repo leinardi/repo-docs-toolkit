@@ -116,6 +116,21 @@ def test_every_address_of_an_html_tag_is_read() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("srcset", "expected"),
+    [
+        ("https://cdn.example/w_400,c_fill/a.jpg 400w, b.jpg 800w", ["https://cdn.example/w_400,c_fill/a.jpg", "b.jpg"]),
+        ("a.jpg 1x,b.jpg 2x", ["a.jpg", "b.jpg"]),
+        ("a.jpg, b.jpg 2x,", ["a.jpg", "b.jpg"]),
+        ("data:image/gif;base64,R0lGOD 1x", ["data:image/gif;base64,R0lGOD"]),
+        (" ", []),
+    ],
+)
+def test_a_comma_inside_a_srcset_address_does_not_split_it(srcset: str, expected: list[str]) -> None:
+    doc = parse(f'<img srcset="{srcset}">\n')
+    assert [link.target for link in doc.links] == expected
+
+
 def test_an_unclosed_quote_does_not_hide_the_tags_after_it() -> None:
     doc = parse('<img alt="lost src="a.png">\n\n<img src="b.png">\n')
     assert "b.png" in [link.target for link in doc.links]
