@@ -106,6 +106,10 @@ Find broken links, anchors, images, nav entries and publication problems.
 
 Common options: `--root`, `--format`, `--out`, `--max`, `--fail-on`.
 
+A missing image or poster is a `broken-image`, and a missing video or captions file a
+`broken-video`. When the repository pins a Zensical older than 0.1.8, `check` resolves the `poster`
+of a `<video>` from the page's address, because those versions rewrite `src` and not `poster`.
+
 `--save-baseline` with `--built` records every route and element id of a site that
 `site-build` produced. `--baseline` with `--built` then checks a new build against it: every old
 route must still be a page, or a redirect whose chain ends at one, and every old anchor must still

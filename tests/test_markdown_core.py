@@ -97,6 +97,30 @@ def test_reference_links_images_html_and_anchors() -> None:
     assert "here" in doc.html_ids
 
 
+def test_every_address_of_an_html_tag_is_read() -> None:
+    doc = parse(
+        '<video controls poster="p.jpg" aria-label="a > b"\n  src="v.mp4"></video>\n'
+        '<video poster=\'q.jpg\'><source src="w.webm" type="video/webm"><track kind="captions" src="c.vtt"></video>\n'
+        '<img src="a.png" srcset="a.png 1x, b.png 2x" alt=\'src="no.png"\'>\n'
+        '<iframe src="demo.html"></iframe>\n'
+    )
+    assert [(link.kind, link.target, link.line) for link in doc.links] == [
+        ("html-poster", "p.jpg", 1),
+        ("html-video", "v.mp4", 1),
+        ("html-poster", "q.jpg", 3),
+        ("html-video", "w.webm", 3),
+        ("html-video", "c.vtt", 3),
+        ("html-src", "a.png", 4),
+        ("html-src", "b.png", 4),
+        ("html-src", "demo.html", 5),
+    ]
+
+
+def test_an_unclosed_quote_does_not_hide_the_tags_after_it() -> None:
+    doc = parse('<img alt="lost src="a.png">\n\n<img src="b.png">\n')
+    assert "b.png" in [link.target for link in doc.links]
+
+
 def test_front_matter_is_a_block_and_code_keeps_its_tabs() -> None:
     doc = parse("---\ntitle: x\n---\n# T\n\n```make\nall:\n\techo hi\n```\n\n  ```sh\n    indented\n  ```\n")
     assert (doc.blocks[0].type, doc.blocks[0].text) == ("front-matter", "---\ntitle: x\n---")
