@@ -12,6 +12,7 @@ docs. Its shape here is the one the toolkit's checker tests (`docstool readme`).
 - [Features, install and usage](#features-install-and-usage)
 - [Badges](#badges)
 - [Images](#images)
+- [A promo video](#a-promo-video)
 - [Links and anchors](#links-and-anchors)
 - [Alerts and details](#alerts-and-details)
 - [What the checker reports](#what-the-checker-reports)
@@ -114,7 +115,8 @@ repository's own section names when it has them; the emoji is a prefix, not a re
   for a library. Every command and flag comes from the code (repo-docs' facts gate); run it only
   when it is safe and the user agreed.
 - **One visual**, when the project has one: a screenshot for an app (light and dark in a
-  `<picture>`), a terminal recording or session for a CLI, the code example for a library.
+  `<picture>`) or its [promo video](#a-promo-video), a terminal recording or session for a CLI, the code
+  example for a library.
 
 ## Badges
 
@@ -143,6 +145,35 @@ the Installation section:
   this from the manifest; pass `--registry` when you know.
 - A diagram is a `mermaid` fence, never ASCII art. Most diagrams belong in the docs; when the README is
   also a package page, check that the registry renders Mermaid, or link to the docs instead.
+
+## A promo video
+
+Before choosing the visual of an application, look for a promo video: a published address in the README or
+the docs, or a skill, make target or script of the project that makes one. A published video takes the
+place of the first screenshot; further screenshots stay. No video: use the screenshot, and at most mention
+the option. Only a local file: once the user agrees, run the project's own publish command or ask them to
+upload it. **Never upload on your own**: it makes the file public.
+
+Write the address of the GitHub attachment alone in its paragraph. GitHub shows a player for it:
+
+```markdown
+<!-- markdownlint-disable-next-line no-bare-urls -->
+https://github.com/user-attachments/assets/<uuid>
+```
+
+- Other text in the same paragraph, or a `<p align="center">` directly around it, leaves a plain link. A
+  `<video>` that points at a file of the repository is removed.
+- **Check it without a login**; it has to print 200. A new upload can answer 404 to visitors until its
+  address is posted in a pull request or issue:
+  `curl -sSL -o /dev/null -w '%{http_code}\n' <address>`.
+- The player shows the video's first frame, starts muted and takes no captions, so the text of the README
+  has to stand without it.
+- **Registries.** crates.io and PyPI show the address as a link. When the README is also the package page,
+  keep the screenshot as the visual, with an absolute URL, and link the video under it. `docstool readme
+  --registry` does not report a bare address.
+
+File limits, other hosts, publishing, captions and the same video on the homepage are in the zensical-site
+skill's video reference.
 
 ## Links and anchors
 

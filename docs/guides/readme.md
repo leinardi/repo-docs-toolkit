@@ -22,6 +22,11 @@ anything it would remove into the docs before removing it. The result follows a 
   README is also shown on a package registry;
 - no invented logo, claim, badge or support channel.
 
+When an application has a published promo video, its address takes the place of the first
+screenshot, and GitHub shows a player for it. The skill looks for a video the project already has or
+can make. It never builds a recorder, and it uploads nothing on its own. A README that is also a
+package page keeps the screenshot, because crates.io and PyPI show only a link.
+
 `docstool readme` checks these rules. With `--home docs/index.md` it also checks that the
 README's tagline and first install block match the site's home page and that every feature card is in
 the README's list, so the two front pages never drift apart. What it could not compare, such as a

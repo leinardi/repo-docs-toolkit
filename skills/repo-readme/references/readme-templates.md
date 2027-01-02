@@ -90,6 +90,14 @@ Changes from the command-line skeleton:
   </p>
   ```
 
+  When the project has a published promo video, its address takes the place of the pair
+  ([readme.md](readme.md), "A promo video"):
+
+  ```markdown
+  <!-- markdownlint-disable-next-line no-bare-urls -->
+  https://github.com/user-attachments/assets/<uuid>
+  ```
+
 - **Installation:** `flatpak install flathub <app-id>`, with the Flathub button. Not on Flathub
   (no app id in the Flathub links or the manifest): the section is building from source.
 - **Extra sections:** 🛠️ Building from source (the `meson` or `flatpak-builder` commands the
