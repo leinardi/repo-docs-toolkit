@@ -34,7 +34,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from conftest import LANDING_EXAMPLES, ZENSICAL_SITE, require_or_skip
+from conftest import LANDING_EXAMPLES, LANDING_PAGES, VIDEO_ADDRESS, VIDEO_PAGE, ZENSICAL_SITE, require_or_skip
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 GTK_SCREENS = ("screenshot", "search", "shortcuts", "narrow")
@@ -95,7 +95,7 @@ class Page(HTMLParser):
 
 
 @pytest.mark.zensical
-@pytest.mark.parametrize("name", LANDING_EXAMPLES)
+@pytest.mark.parametrize("name", LANDING_PAGES)
 def test_homepage_has_one_hero_and_the_native_chrome(landing_sites: dict[str, Path], name: str) -> None:
     page = Page(landing_sites[name] / "index.html")
     assert len(page.with_class("rdt-home")) == 1
@@ -152,6 +152,40 @@ def test_gtk_logo_and_screenshots_have_a_light_and_a_dark_variant(landing_sites:
         marked = [attrs["src"] for attrs in images if f"only-{scheme}" in attrs.get("class", "").split()]
         assert marked == [f"assets/{shot}-{scheme}.svg" for shot in GTK_SCREENS]
     assert all("alt" in attrs for attrs in images)
+
+
+@pytest.mark.zensical
+def test_the_documented_video_reaches_the_page_as_written(landing_sites: dict[str, Path]) -> None:
+    page = Page(landing_sites[VIDEO_PAGE] / "index.html")
+    assert page.sections() == ["rdt-hero", *SECTIONS["gtk-app"]]
+    (video,) = [attrs for tag, attrs in page.tags if tag == "video"]
+    assert video["src"] == VIDEO_ADDRESS
+    assert (landing_sites[VIDEO_PAGE] / video["poster"]).is_file()
+    assert video["preload"] == "none"
+    assert "controls" in video and "autoplay" not in video
+    assert video["aria-label"]
+
+
+@pytest.mark.zensical
+def test_zensical_rewrites_src_but_not_poster(tmp_path: Path) -> None:
+    # The behaviour of the pinned version that docstool's _poster_rewritten encodes. Since Zensical 0.1.8
+    # poster is rewritten too: when the pin moves there, expect "../../p.jpg" here.
+    zensical = shutil.which("zensical")
+    require_or_skip(zensical is not None, "zensical", "DOCSTOOL_REQUIRE_ZENSICAL")
+    assert zensical is not None
+    (tmp_path / "zensical.toml").write_text('[project]\nsite_name = "x"\n', encoding="utf-8")
+    (tmp_path / "docs" / "guide").mkdir(parents=True)
+    (tmp_path / "docs" / "index.md").write_text("# Home\n", encoding="utf-8")
+    (tmp_path / "docs" / "guide" / "tour.md").write_text(
+        '# Tour\n\n<video controls poster="../p.jpg" src="../v.mp4"><track kind="captions" src="../c.vtt"></video>\n', encoding="utf-8"
+    )
+    # neither file exists, and the strict build passes
+    result = subprocess.run([zensical, "build", "--strict", "--clean"], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    page = Page(tmp_path / "site" / "guide" / "tour" / "index.html")
+    (video,) = [attrs for tag, attrs in page.tags if tag == "video"]
+    (track,) = [attrs for tag, attrs in page.tags if tag == "track"]
+    assert (video["poster"], video["src"], track["src"]) == ("../p.jpg", "../../v.mp4", "../../c.vtt")
 
 
 @pytest.mark.zensical

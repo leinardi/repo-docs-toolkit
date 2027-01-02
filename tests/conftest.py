@@ -29,6 +29,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -101,6 +102,11 @@ def docstool_code(repo: Path, *args: str) -> int:
 
 ZENSICAL_SITE = SKILLS_DIR / "zensical-site"
 LANDING_EXAMPLES = ("cli", "gtk-app", "library")
+# The GTK example with the showcase of references/video.md in place of its screenshots: what the
+# reference tells an agent to write is what the tests build. Its address leads nowhere.
+VIDEO_PAGE = "gtk-app-video"
+LANDING_PAGES = (*LANDING_EXAMPLES, VIDEO_PAGE)
+VIDEO_ADDRESS = "https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000000"
 
 
 def require_or_skip(available: bool, what: str, env: str) -> None:
@@ -112,10 +118,28 @@ def require_or_skip(available: bool, what: str, env: str) -> None:
     pytest.skip(f"{what} is not installed")
 
 
+def video_showcase() -> str:
+    """The showcase of references/video.md with its placeholders filled."""
+    text = (ZENSICAL_SITE / "references" / "video.md").read_text(encoding="utf-8")
+    block = re.search(r'^```html\n(<div class="rdt-showcase" markdown>\n.*?)^```$', text, re.MULTILINE | re.DOTALL)
+    assert block, "video.md has no showcase block"
+    filled = block.group(1).replace("https://github.com/user-attachments/assets/<uuid>", VIDEO_ADDRESS)
+    filled = filled.replace("assets/promo-poster.jpg", "assets/screenshot-light.svg").replace("<what the video shows>", "A tour of the notes app")
+    assert not re.search(r"<(?!/?(?:div|video)\b)", filled), filled
+    return filled
+
+
 def build_landing_example(name: str, dest: Path) -> Path:
     """Build a landing example the way the skill tells a project to: the example's own files, plus
     the shipped overrides/home.html and stylesheets/home.css copied in unchanged. Returns the site."""
-    shutil.copytree(ZENSICAL_SITE / "assets" / "landing-examples" / name, dest)
+    shutil.copytree(ZENSICAL_SITE / "assets" / "landing-examples" / name.removesuffix("-video"), dest)
+    if name == VIDEO_PAGE:
+        home = dest / "docs" / "index.md"
+        text, count = re.subn(
+            r'<div class="rdt-showcase" markdown>\n.*?</div>\n', lambda _: video_showcase(), home.read_text(encoding="utf-8"), flags=re.DOTALL
+        )
+        assert count == 1
+        home.write_text(text, encoding="utf-8")
     shutil.copytree(ZENSICAL_SITE / "assets" / "overrides", dest / "overrides")
     shutil.copy2(ZENSICAL_SITE / "assets" / "stylesheets" / "home.css", dest / "docs" / "stylesheets" / "home.css")
     zensical = shutil.which("zensical")
@@ -130,4 +154,4 @@ def landing_sites(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """Every landing example, built once per session with the installed Zensical."""
     require_or_skip(shutil.which("zensical") is not None, "zensical", "DOCSTOOL_REQUIRE_ZENSICAL")
     root = tmp_path_factory.mktemp("landing")
-    return {name: build_landing_example(name, root / name) for name in LANDING_EXAMPLES}
+    return {name: build_landing_example(name, root / name) for name in LANDING_PAGES}

@@ -75,6 +75,8 @@ Open: <what only the user can answer>
 
 - A section that comes from none of the answers is dropped.
 - An existing homepage is a source of facts, not of structure: its sections earn their place again.
+- For an application, look for a promo video before you choose the proof ([video.md](video.md)). A
+  published one takes the place of the main screenshot.
 - Proof that needs new work (a screenshot to retake, an output to capture) goes under "Open", with
   what the page uses until then.
 - When writing the page shows that an approved section, tagline or claim does not hold up, change the
@@ -90,7 +92,7 @@ has and in which order: first the main job, shown at work, then the biggest doub
 
 | Section | Use it when | Written as |
 | --- | --- | --- |
-| Showcase | One output, one screen or one small table of real values proves the claim | `<div class="rdt-showcase" markdown>` |
+| Showcase | One output, one screen, one small table of real values or the project's promo video proves the claim | `<div class="rdt-showcase" markdown>` |
 | Install | A short, real command exists. High on the page when trying it is cheap; lower when the reader has to be convinced first | `<div class="rdt-install" markdown>` |
 | Step-by-step example | The value shows over several steps, not in one output | A numbered list, each step with its real output |
 | Before and after | It replaces something the reader does by hand or with other code today | `<div class="rdt-pair" markdown>` around two blocks |
@@ -151,7 +153,8 @@ facts gate applies):
   secondary (GitHub, the guide or the API reference); a link to live proof may be one more.
   Each `link` is a page path relative to the site root (`getting-started/`) or a full URL.
 - **Showcase**: real output. A terminal session is copied from a real run, a screenshot is of
-  the real app, in both themes when it has them ([screenshots.md](screenshots.md)), a code example runs against the current API, a table holds at most three columns and
+  the real app, in both themes when it has them ([screenshots.md](screenshots.md)), a promo video has a
+  poster and never starts by itself ([video.md](video.md)), a code example runs against the current API, a table holds at most three columns and
   five rows of real values. Never draw a mock-up. Where the
   proof comes from stays in the brief ("Sell it, truthfully" below). Check in the code that the
   product can reach the state a demo screen shows: fixtures can show an action that the product
@@ -306,6 +309,8 @@ did not load under `--prefix`. Then ask the user to review the six images for:
 - both schemes: the accent readable, the screenshots or logo matching the scheme;
 - keyboard use in a real browser: Tab reaches the buttons, the install tabs and every link in the
   order of the page, and the focus ring is always visible;
+- a video, when there is one: the script shows only its poster, so it has to be played on the page, with
+  the sound on;
 - a screen reader pass (Orca, VoiceOver or NVDA) over the hero and the sections;
 - the motion: a short fade of the hero, nothing else.
 

@@ -146,6 +146,10 @@ the finding.
      `<label for="__search">` elements with `<button>` when the page loads. Search the project's
      CSS, JavaScript and templates for `__drawer` and `__search`; a rule for the label must also
      match `[data-md-component="drawer"]` or `[data-md-component="search-toggle"]`.
+   - **Posters are rewritten** (since Zensical 0.1.8). The build now adapts a relative `<video poster>` to
+     the page's directory, as it does `src`. A path written to work around the old behaviour
+     (`../../assets/poster.jpg` in `docs/guide/tour.md`) breaks: write it from the source file again.
+     `docstool check` reports it once the lock has the new version.
    - **RSS excerpts change** (since Zensical 0.1.7). The `rss` plugin cuts them from the rendered
      page instead of the Markdown source, so subscribers may see new text. It also warns, without
      failing `--strict`, that dates taken from git may be wrong on a shallow clone: set
@@ -162,8 +166,8 @@ the finding.
 
 A site holds its own copies of `home.html` and `home.css`, so an update of this skill does not change
 them. Refresh them when the page needs something the copy lacks (three, five or six cards, an install
-block lower on the page, a gallery, a pair, light and dark screenshots on a page other than the
-homepage), or when an audit finds them out of date:
+block lower on the page, a gallery, a pair, a video in the showcase, light and dark screenshots on a page
+other than the homepage), or when an audit finds them out of date:
 
 1. Compare the copies with the shipped files; no output means they are current:
 
@@ -175,7 +179,8 @@ homepage), or when an audit finds them out of date:
 2. Build the site and take screenshots, then replace both copies. A copy that somebody edited by hand
    differs from every shipped version (`git log` on the file shows the edit): ask before replacing it.
 3. Remove project CSS that worked around the old file, and its `extra_css` entry when the file ends up
-   empty: a rule for the number of card columns, a style for a screenshot grid (use `rdt-gallery`).
+   empty: a rule for the number of card columns, a style for a screenshot grid (use `rdt-gallery`),
+   the width, corners and shadow of a `.rdt-showcase video`, often in `brand.css`.
    Wrap an install block that had lost its wrapper in `rdt-install` again.
 4. Build, `check`, and compare new screenshots with the old ones.
 
@@ -191,6 +196,7 @@ can change like this. Tell the owner which rows apply before you replace the fil
 | Neither right after the hero | The hero is left-aligned instead of centred |
 | Three, five or six cards | Rows without gaps: 3, 3 + 2 or 3 + 3 on wide screens; an odd last card takes the row on medium ones |
 | Images marked `.only-light` and `.only-dark`, on any page | Only the one that matches the scheme shows; older copies did this on the homepage only, or not at all |
+| A video in a showcase | It gets the rounded corners and the shadow of a showcase screenshot, in both schemes, and the page's focus ring |
 | Text between the sections | Paragraphs and lists get a readable line length; images, code, tables and a paragraph with an `align` attribute do not |
 
 ## Changes to watch

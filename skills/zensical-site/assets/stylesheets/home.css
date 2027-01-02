@@ -153,7 +153,7 @@
 
 /* Focus: always visible, in a colour that holds 3:1 on both schemes. */
 
-.rdt-home :is(a, button, label, input):focus-visible {
+.rdt-home :is(a, button, label, input, video):focus-visible {
   outline: 0.1rem solid var(--md-typeset-a-color);
   outline-offset: 0.15rem;
 }
@@ -217,7 +217,7 @@
   border-radius: 0 0 0.3rem 0.3rem;
 }
 
-/* Showcase: a code block, terminal session or screenshot in a window card. */
+/* Showcase: a code block, terminal session, screenshot or video in a window card. */
 
 .rdt-showcase {
   margin-block: 1.2rem;
@@ -247,7 +247,8 @@ body:not([data-md-color-scheme="slate"]) .md-typeset a:has(> img:only-child:is(.
 .rdt-showcase > p > img,
 .rdt-showcase > img,
 .rdt-showcase > p > a > img,
-.rdt-showcase > a > img {
+.rdt-showcase > a > img,
+.rdt-showcase video {
   display: block;
   overflow: hidden;
   border-radius: 0.6rem;
@@ -260,7 +261,8 @@ body:not([data-md-color-scheme="slate"]) .md-typeset a:has(> img:only-child:is(.
 [data-md-color-scheme="slate"] .rdt-showcase > p > img,
 [data-md-color-scheme="slate"] .rdt-showcase > img,
 [data-md-color-scheme="slate"] .rdt-showcase > p > a > img,
-[data-md-color-scheme="slate"] .rdt-showcase > a > img {
+[data-md-color-scheme="slate"] .rdt-showcase > a > img,
+[data-md-color-scheme="slate"] .rdt-showcase video {
   box-shadow:
     0 0.6rem 1.6rem rgb(0 0 0 / 50%),
     0 0.1rem 0.3rem rgb(0 0 0 / 45%);
