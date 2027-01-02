@@ -24,7 +24,7 @@ repos:
     hooks:
       - id: checkmake
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+    rev: v2.5.0
     hooks:
       - id: mypy
         # The vendored docstool.py copies are byte-identical to skills/repo-docs/scripts/docstool.py
@@ -53,7 +53,7 @@ repos:
           ]
         stages: [manual]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: ["--fix"]
@@ -76,7 +76,7 @@ repos:
         args: ["-oneline", "-shellcheck", "shellcheck -S error"]
         stages: [manual]
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.0
+    rev: v0.25.0
     hooks:
       # The whole tree on every commit, not only the staged files: a deleted page or a renamed heading
       # breaks links in Markdown nobody touched, and a deletion passes no file to the hook at all. The
@@ -93,7 +93,7 @@ repos:
           - markdownlint-rule-relative-links@5.1.4
   # Pinned rather than taken from the system, so a developer machine and CI run the same release.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
         args: ["-x"]
@@ -109,7 +109,7 @@ repos:
         stages: [manual]
   # Every source file carries the MIT header; .license-headers.conf says which files are governed.
   - repo: https://github.com/leinardi/make-common
-    rev: v1.21.0
+    rev: v1.22.4
     hooks:
       - id: check-license-headers
   - repo: local
